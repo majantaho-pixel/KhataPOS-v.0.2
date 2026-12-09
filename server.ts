@@ -4,14 +4,21 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createServer as createViteServer } from 'vite';
-import { readLocalServerConfig, type LocalServerConfig } from './server/config.ts';
-import { createLocalDatabaseProvider } from './server/db/index.ts';
-import type {
-  AttachmentRecord,
-  DatabaseProvider,
-  FullStoreRestorePayload,
+import {
+  assertStrictCloudReady,
+  readServerConfig,
+  type ServerConfig,
+} from './server/config.ts';
+import { createDatabaseProvider } from './server/db/index.ts';
+import {
+  AuthFlowError,
+  type AttachmentRecord,
+  type DatabaseProvider,
+  type FullStoreRestorePayload,
+  type OtpPurpose,
 } from './server/db/types.ts';
-import { createLocalStorageProvider } from './server/storage/index.ts';
+import { ConfiguredSmsProvider, type SmsProvider } from './server/sms/provider.ts';
+import { createStorageProvider } from './server/storage/index.ts';
 import {
   parseDataUrlToBuffer,
   type AttachmentObjectStorageProvider,
@@ -24,7 +31,7 @@ const __dirname = path.dirname(__filename);
 const PORT = Number(process.env.PORT) || 3000;
 const IS_PROD = process.env.NODE_ENV === 'production';
 
-// Lightweight sliding-window rate limiter to protect API & portal endpoints
+// Lightweight sliding-window rate limiter to protect API, auth & portal endpoints
 const rateBuckets = new Map<string, { count: number; resetAt: number }>();
 
 function checkRateLimit(req: express.Request, scope: string, maxPerMin = 120): boolean {
@@ -162,6 +169,7 @@ function isValidSyncBody(body: unknown): body is {
 }
 
 function scheduleAutomaticSnapshots(dbProvider: DatabaseProvider): void {
+  if (dbProvider.kind !== 'sqlite') return;
   void (async () => {
     try {
       const existing = await dbProvider.listDatabaseSnapshots();
@@ -181,35 +189,58 @@ function scheduleAutomaticSnapshots(dbProvider: DatabaseProvider): void {
 }
 
 export interface CreateServerAppOptions {
-  config?: LocalServerConfig;
+  config?: ServerConfig;
   dbProvider?: DatabaseProvider;
   storageProvider?: AttachmentObjectStorageProvider;
+  smsProvider?: SmsProvider;
 }
 
 export interface RuntimeServerContext {
   app: express.Express;
   dbProvider: DatabaseProvider;
   storageProvider: AttachmentObjectStorageProvider;
-  config: LocalServerConfig;
+  smsProvider: SmsProvider;
+  config: ServerConfig;
 }
 
 export async function createConfiguredServerApp(
   options: CreateServerAppOptions = {}
 ): Promise<RuntimeServerContext> {
-  const config = options.config || readLocalServerConfig();
+  const config = options.config || readServerConfig();
+  assertStrictCloudReady(config);
 
   const dbProvider: DatabaseProvider = options.dbProvider
     ? options.dbProvider
-    : await createLocalDatabaseProvider(config.dataDir);
+    : await createDatabaseProvider(config);
   if (options.dbProvider) {
     await dbProvider.initAndMigrate();
   }
 
   const storageProvider: AttachmentObjectStorageProvider = options.storageProvider
     ? options.storageProvider
-    : await createLocalStorageProvider(config.dataDir);
+    : await createStorageProvider(config);
   if (options.storageProvider) {
     await storageProvider.validate();
+  }
+
+  const smsProvider: SmsProvider = options.smsProvider
+    ? options.smsProvider
+    : new ConfiguredSmsProvider(config);
+
+  async function authenticateStoreRequest(
+    req: express.Request
+  ): Promise<{ ok: boolean; storeId: string; syncSecret: string; deviceId?: string }> {
+    const { storeId, syncSecret } = extractStoreAuth(req);
+    if (!storeId || !syncSecret) {
+      return { ok: false, storeId, syncSecret };
+    }
+    const auth = await dbProvider.verifyDeviceAuth(storeId, syncSecret);
+    return {
+      ok: auth.ok,
+      storeId,
+      syncSecret,
+      deviceId: auth.deviceId,
+    };
   }
 
   async function hydrateAttachment(
@@ -252,7 +283,7 @@ export async function createConfiguredServerApp(
 
   app.use((req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
-    if (IS_PROD) {
+    if (IS_PROD || config.isProduction) {
       res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
     }
     if (req.path.startsWith('/api') || req.path.startsWith('/shared-ledger')) {
@@ -287,16 +318,33 @@ export async function createConfiguredServerApp(
     const dbHealth = await dbProvider.checkHealth();
     const snapshots = await dbProvider.listDatabaseSnapshots();
     const baseUrl = resolvePublicBaseUrl(req, config.publicAppUrl);
+    const storageReadiness = storageProvider.getReadiness();
+    const smsReadiness = smsProvider.getReadiness();
     res.status(dbHealth.ok ? 200 : 503).json({
       ok: dbHealth.ok,
       service: 'khatapos-server',
-      mode: 'local',
+      mode: config.operatingMode,
+      requestedMode: config.requestedMode,
+      strictCloud: config.strictCloud,
       db: dbHealth.ok ? 'connected' : 'error',
       dbKind: dbProvider.kind,
       storageBackend: storageProvider.kind,
+      storageState: storageReadiness.state,
+      smsConfigured: smsProvider.isConfigured(),
+      cloudConfigured: dbProvider.kind === 'postgresql' && storageProvider.kind === 'gcs',
+      cloudBlockers: config.cloudBlockers,
       portalExternallyReachable: isExternallyReachableUrl(baseUrl),
-      persistentDir: config.dataDir,
+      persistentDir: dbProvider.kind === 'sqlite' ? config.dataDir : undefined,
       snapshotCount: snapshots.length,
+      readiness: {
+        database: {
+          backend: dbProvider.kind,
+          state: dbHealth.ok ? 'ACTIVE' : 'ERROR',
+          detail: dbHealth.detail || `${dbProvider.kind} ready`,
+        },
+        storage: storageReadiness,
+        sms: smsReadiness,
+      },
     });
   });
 
@@ -304,20 +352,219 @@ export async function createConfiguredServerApp(
     const baseUrl = resolvePublicBaseUrl(req, config.publicAppUrl);
     res.json({
       publicAppUrl: baseUrl,
-      mode: 'local',
+      mode: config.operatingMode,
+      smsConfigured: smsProvider.isConfigured(),
+      cloudConfigured: dbProvider.kind === 'postgresql' && storageProvider.kind === 'gcs',
       portalExternallyReachable: isExternallyReachableUrl(baseUrl),
     });
   });
 
-  // Store state restore from local SQLite database
+  // Phone OTP request endpoint (requires configured Twilio or custom SMS webhook)
+  app.post('/api/auth/request-otp', async (req, res) => {
+    if (!checkRateLimit(req, 'auth-otp', 15)) {
+      res.status(429).json({ error: 'Too many OTP requests. Please wait a minute.' });
+      return;
+    }
+
+    if (!smsProvider.isConfigured()) {
+      res.status(503).json({
+        error:
+          'SMS OTP service is not configured on this server. Set TWILIO_* or SMS_WEBHOOK_URL to enable Phone OTP.',
+      });
+      return;
+    }
+
+    const phone = String(req.body?.phone || '').trim();
+    const rawPurpose = String(req.body?.purpose || 'login').trim();
+    const purpose: OtpPurpose =
+      rawPurpose === 'register' || rawPurpose === 'recover' ? rawPurpose : 'login';
+
+    try {
+      const created = await dbProvider.createOtpChallenge(phone, purpose);
+      const sent = await smsProvider.sendOtp(created.phoneE164, created.otp, purpose);
+      res.json({
+        ok: true,
+        challengeId: created.challengeId,
+        phoneE164: created.phoneE164,
+        expiresAt: created.expiresAt,
+        delivery: sent.delivery,
+      });
+    } catch (err) {
+      if (err instanceof AuthFlowError) {
+        res.status(err.status).json({ error: err.message });
+        return;
+      }
+      console.error('OTP request failed:', err instanceof Error ? err.message : String(err));
+      res.status(502).json({ error: 'Failed to dispatch verification OTP via SMS' });
+    }
+  });
+
+  // Phone OTP verification & multi-device store session creation
+  app.post('/api/auth/verify-otp', async (req, res) => {
+    if (!checkRateLimit(req, 'auth-verify', 30)) {
+      res.status(429).json({ error: 'Too many verification attempts. Please wait a moment.' });
+      return;
+    }
+
+    const phone = String(req.body?.phone || '').trim();
+    const challengeId = String(req.body?.challengeId || '').trim();
+    const otp = String(req.body?.otp || '').trim();
+    const rawPurpose = String(req.body?.purpose || 'login').trim();
+    const purpose: OtpPurpose =
+      rawPurpose === 'register' || rawPurpose === 'recover' ? rawPurpose : 'login';
+    const deviceName = typeof req.body?.deviceName === 'string' ? req.body.deviceName : undefined;
+    const ownerName = typeof req.body?.ownerName === 'string' ? req.body.ownerName : undefined;
+    const existingStoreId =
+      typeof req.body?.existingStoreId === 'string' ? req.body.existingStoreId : undefined;
+    const existingSyncSecret =
+      typeof req.body?.existingSyncSecret === 'string' ? req.body.existingSyncSecret : undefined;
+    const baseUrl = resolvePublicBaseUrl(req, config.publicAppUrl);
+
+    try {
+      const result = await dbProvider.verifyOtpChallengeAndAuthenticate({
+        phoneRaw: phone,
+        challengeId,
+        otp,
+        purpose,
+        deviceName,
+        ownerName,
+        existingStoreId,
+        existingSyncSecret,
+        baseUrl,
+      });
+      const hydratedRestore = await hydrateRestorePayload(result.restore);
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({
+        ...result,
+        restore: hydratedRestore,
+      });
+    } catch (err) {
+      if (err instanceof AuthFlowError) {
+        res.status(err.status).json({ error: err.message });
+        return;
+      }
+      res.status(500).json({ error: 'OTP verification failed' });
+    }
+  });
+
+  // Account recovery using phone number + permanent Recovery Key
+  app.post('/api/auth/recover', async (req, res) => {
+    if (!checkRateLimit(req, 'auth-recover', 15)) {
+      res.status(429).json({ error: 'Too many recovery attempts. Please wait a minute.' });
+      return;
+    }
+
+    const phone = String(req.body?.phone || '').trim();
+    const recoveryKey = String(req.body?.recoveryKey || '').trim();
+    const deviceName = typeof req.body?.deviceName === 'string' ? req.body.deviceName : undefined;
+    const baseUrl = resolvePublicBaseUrl(req, config.publicAppUrl);
+
+    try {
+      const result = await dbProvider.recoverAccountWithRecoveryKey({
+        phoneRaw: phone,
+        recoveryKey,
+        deviceName,
+        baseUrl,
+      });
+      const hydratedRestore = await hydrateRestorePayload(result.restore);
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({
+        ...result,
+        restore: hydratedRestore,
+      });
+    } catch (err) {
+      if (err instanceof AuthFlowError) {
+        res.status(err.status).json({ error: err.message });
+        return;
+      }
+      res.status(500).json({ error: 'Account recovery failed' });
+    }
+  });
+
+  // List authorized owner devices linked to store
+  app.get('/api/auth/devices', async (req, res) => {
+    const auth = await authenticateStoreRequest(req);
+    if (!auth.ok) {
+      res.status(401).json({ error: 'Unauthorized store request' });
+      return;
+    }
+    const devices = await dbProvider.listStoreDevices(auth.storeId, auth.deviceId);
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ devices });
+  });
+
+  // Revoke a linked owner device
+  app.post('/api/auth/devices/:deviceId/revoke', async (req, res) => {
+    const auth = await authenticateStoreRequest(req);
+    if (!auth.ok) {
+      res.status(401).json({ error: 'Unauthorized store request' });
+      return;
+    }
+    const deviceId = String(req.params.deviceId || '').trim();
+    if (!deviceId || deviceId.length > 128) {
+      res.status(400).json({ error: 'Invalid device ID' });
+      return;
+    }
+    const revoked = await dbProvider.revokeStoreDevice(auth.storeId, deviceId);
+    if (!revoked) {
+      res.status(404).json({ error: 'Device not found or already revoked' });
+      return;
+    }
+    await dbProvider.recordAuditLog({
+      storeId: auth.storeId,
+      actorType: 'owner',
+      action: 'DEVICE_REVOKED',
+      detail: `Device ${deviceId}`,
+    });
+    res.json({ ok: true });
+  });
+
+  // Rotate account recovery key
+  app.post('/api/auth/recovery-key/rotate', async (req, res) => {
+    const auth = await authenticateStoreRequest(req);
+    if (!auth.ok) {
+      res.status(401).json({ error: 'Unauthorized store request' });
+      return;
+    }
+    const recoveryKey = await dbProvider.rotateAccountRecoveryKey(auth.storeId);
+    if (!recoveryKey) {
+      res.status(404).json({ error: 'No registered owner account linked to this store' });
+      return;
+    }
+    await dbProvider.recordAuditLog({
+      storeId: auth.storeId,
+      actorType: 'owner',
+      action: 'RECOVERY_KEY_ROTATED',
+    });
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ ok: true, recoveryKey });
+  });
+
+  // Delete cloud owner account, store records & stored attachment objects
+  app.delete('/api/account', async (req, res) => {
+    const auth = await authenticateStoreRequest(req);
+    if (!auth.ok) {
+      res.status(401).json({ error: 'Unauthorized store request' });
+      return;
+    }
+    await storageProvider.deleteStorePrefix(auth.storeId);
+    const deleted = await dbProvider.deleteOwnerAccountAndStoreTx(auth.storeId);
+    if (!deleted) {
+      res.status(404).json({ error: 'Store account not found' });
+      return;
+    }
+    res.json({ ok: true });
+  });
+
+  // Store state restore from active database (SQLite or PostgreSQL)
   app.get('/api/store/restore', async (req, res) => {
-    const { storeId, syncSecret } = extractStoreAuth(req);
-    if (!(await dbProvider.verifyStoreSecret(storeId, syncSecret))) {
+    const auth = await authenticateStoreRequest(req);
+    if (!auth.ok) {
       res.status(401).json({ error: 'Unauthorized store request' });
       return;
     }
     const baseUrl = resolvePublicBaseUrl(req, config.publicAppUrl);
-    const rawRestore = await dbProvider.getFullStoreRestore(storeId, baseUrl);
+    const rawRestore = await dbProvider.getFullStoreRestore(auth.storeId, baseUrl);
     if (!rawRestore) {
       res.status(404).json({ error: 'Store records not found' });
       return;
@@ -329,42 +576,42 @@ export async function createConfiguredServerApp(
 
   // Portable full store JSON export endpoint
   app.get('/api/backup/export', async (req, res) => {
-    const { storeId, syncSecret } = extractStoreAuth(req);
-    if (!(await dbProvider.verifyStoreSecret(storeId, syncSecret))) {
+    const auth = await authenticateStoreRequest(req);
+    if (!auth.ok) {
       res.status(401).json({ error: 'Unauthorized store request' });
       return;
     }
     const baseUrl = resolvePublicBaseUrl(req, config.publicAppUrl);
-    const rawRestore = await dbProvider.getFullStoreRestore(storeId, baseUrl);
+    const rawRestore = await dbProvider.getFullStoreRestore(auth.storeId, baseUrl);
     if (!rawRestore) {
       res.status(404).json({ error: 'Store records not found' });
       return;
     }
     const restore = await hydrateRestorePayload(rawRestore);
     await dbProvider.recordAuditLog({
-      storeId,
+      storeId: auth.storeId,
       actorType: 'owner',
       action: 'STORE_BACKUP_EXPORTED',
     });
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader(
       'Content-Disposition',
-      `attachment; filename="khatapos-store-${storeId}.json"`
+      `attachment; filename="khatapos-store-${auth.storeId}.json"`
     );
     res.json({ exportedAt: new Date().toISOString(), restore });
   });
 
-  // Local SQLite DB snapshot backup trigger (authenticated)
+  // Database snapshot backup trigger (authenticated)
   app.post('/api/backup/snapshot', async (req, res) => {
-    const { storeId, syncSecret } = extractStoreAuth(req);
-    if (!(await dbProvider.verifyStoreSecret(storeId, syncSecret))) {
+    const auth = await authenticateStoreRequest(req);
+    if (!auth.ok) {
       res.status(401).json({ error: 'Unauthorized store request' });
       return;
     }
     try {
       const snapshot = await dbProvider.createDatabaseSnapshot('manual');
       await dbProvider.recordAuditLog({
-        storeId,
+        storeId: auth.storeId,
         actorType: 'owner',
         action: 'DATABASE_SNAPSHOT_CREATED',
         detail: snapshot.fileName,
@@ -383,7 +630,7 @@ export async function createConfiguredServerApp(
     }
   });
 
-  // Sync store state to local SQLite database (idempotent & non-destructive merge)
+  // Sync store state to active database (idempotent & non-destructive merge)
   app.post('/api/sync', async (req, res) => {
     try {
       const body = req.body;
@@ -450,8 +697,8 @@ export async function createConfiguredServerApp(
   });
 
   app.post('/api/products/:productId/delete', async (req, res) => {
-    const { storeId, syncSecret } = extractStoreAuth(req);
-    if (!(await dbProvider.verifyStoreSecret(storeId, syncSecret))) {
+    const auth = await authenticateStoreRequest(req);
+    if (!auth.ok) {
       res.status(401).json({ error: 'Unauthorized store request' });
       return;
     }
@@ -460,14 +707,14 @@ export async function createConfiguredServerApp(
       res.status(400).json({ error: 'Invalid product ID' });
       return;
     }
-    await dbProvider.deleteProductTx(storeId, productId);
+    await dbProvider.deleteProductTx(auth.storeId, productId);
     res.json({ ok: true });
   });
 
   // Generate or retrieve permanent personal customer share link
   app.post('/api/customers/:customerId/share-link', async (req, res) => {
-    const { storeId, syncSecret } = extractStoreAuth(req);
-    if (!(await dbProvider.verifyStoreSecret(storeId, syncSecret))) {
+    const auth = await authenticateStoreRequest(req);
+    if (!auth.ok) {
       res.status(401).json({ error: 'Unauthorized store request' });
       return;
     }
@@ -479,7 +726,11 @@ export async function createConfiguredServerApp(
     }
 
     const regenerate = Boolean(req.body?.regenerate);
-    const created = await dbProvider.getOrCreateCustomerShareToken(storeId, customerId, regenerate);
+    const created = await dbProvider.getOrCreateCustomerShareToken(
+      auth.storeId,
+      customerId,
+      regenerate
+    );
     if (!created) {
       res.status(404).json({ error: 'Customer not found in synced records. Save store first.' });
       return;
@@ -488,7 +739,7 @@ export async function createConfiguredServerApp(
     const baseUrl = resolvePublicBaseUrl(req, config.publicAppUrl);
     const shareUrl = `${baseUrl}/shared-ledger?token=${encodeURIComponent(created.token)}`;
     await dbProvider.recordAuditLog({
-      storeId,
+      storeId: auth.storeId,
       actorType: 'owner',
       action: regenerate ? 'SHARE_LINK_REGENERATED' : 'SHARE_LINK_CREATED',
       detail: `Customer ${customerId}`,
@@ -506,8 +757,8 @@ export async function createConfiguredServerApp(
 
   // Revoke active customer share links immediately
   app.post('/api/customers/:customerId/share-link/revoke', async (req, res) => {
-    const { storeId, syncSecret } = extractStoreAuth(req);
-    if (!(await dbProvider.verifyStoreSecret(storeId, syncSecret))) {
+    const auth = await authenticateStoreRequest(req);
+    if (!auth.ok) {
       res.status(401).json({ error: 'Unauthorized store request' });
       return;
     }
@@ -518,9 +769,9 @@ export async function createConfiguredServerApp(
       return;
     }
 
-    const revokedCount = await dbProvider.revokeCustomerShareTokens(storeId, customerId);
+    const revokedCount = await dbProvider.revokeCustomerShareTokens(auth.storeId, customerId);
     await dbProvider.recordAuditLog({
-      storeId,
+      storeId: auth.storeId,
       actorType: 'owner',
       action: 'SHARE_LINK_REVOKED',
       detail: `Customer ${customerId} (${revokedCount} tokens)`,
@@ -530,8 +781,8 @@ export async function createConfiguredServerApp(
 
   // Atomic customer Khata clear
   app.post('/api/customers/:customerId/clear-khata', async (req, res) => {
-    const { storeId, syncSecret } = extractStoreAuth(req);
-    if (!(await dbProvider.verifyStoreSecret(storeId, syncSecret))) {
+    const auth = await authenticateStoreRequest(req);
+    if (!auth.ok) {
       res.status(401).json({ error: 'Unauthorized store request' });
       return;
     }
@@ -541,18 +792,19 @@ export async function createConfiguredServerApp(
       res.status(400).json({ error: 'Missing or invalid customer ID' });
       return;
     }
-    const ok = await dbProvider.clearCustomerKhataTx(storeId, customerId);
+    const ok = await dbProvider.clearCustomerKhataTx(auth.storeId, customerId);
     if (!ok) {
       res.status(404).json({ error: 'Customer not found' });
       return;
     }
+    await storageProvider.deleteCustomerPrefix(auth.storeId, customerId);
     res.json({ ok: true });
   });
 
   // Atomic customer delete (cascades share tokens, attachments & records tombstone)
   app.delete('/api/customers/:customerId', async (req, res) => {
-    const { storeId, syncSecret } = extractStoreAuth(req);
-    if (!(await dbProvider.verifyStoreSecret(storeId, syncSecret))) {
+    const auth = await authenticateStoreRequest(req);
+    if (!auth.ok) {
       res.status(401).json({ error: 'Unauthorized store request' });
       return;
     }
@@ -562,14 +814,14 @@ export async function createConfiguredServerApp(
       res.status(400).json({ error: 'Missing or invalid customer ID' });
       return;
     }
-    const ok = await dbProvider.deleteCustomerTx(storeId, customerId);
+    const ok = await dbProvider.deleteCustomerTx(auth.storeId, customerId);
     if (!ok) {
       res.status(404).json({ error: 'Customer not found' });
       return;
     }
-    await storageProvider.deleteCustomerPrefix(storeId, customerId);
+    await storageProvider.deleteCustomerPrefix(auth.storeId, customerId);
     await dbProvider.recordAuditLog({
-      storeId,
+      storeId: auth.storeId,
       actorType: 'owner',
       action: 'CUSTOMER_DELETED',
       detail: `Customer ${customerId}`,
@@ -577,10 +829,10 @@ export async function createConfiguredServerApp(
     res.json({ ok: true });
   });
 
-  // Binary attachment upload endpoint (persists bytes to local filesystem + metadata to SQLite)
+  // Binary attachment upload endpoint (persists bytes to GCS or local filesystem + metadata to DB)
   app.post('/api/attachments/upload', async (req, res) => {
-    const { storeId, syncSecret } = extractStoreAuth(req);
-    if (!(await dbProvider.verifyStoreSecret(storeId, syncSecret))) {
+    const auth = await authenticateStoreRequest(req);
+    if (!auth.ok) {
       res.status(401).json({ error: 'Unauthorized store request' });
       return;
     }
@@ -617,7 +869,7 @@ export async function createConfiguredServerApp(
     try {
       const normalizedMime = rawMime === 'image/jpg' ? 'image/jpeg' : rawMime;
       const meta = await storageProvider.putObject({
-        storeId,
+        storeId: auth.storeId,
         customerId,
         attachmentId: id,
         transactionId,
@@ -625,7 +877,7 @@ export async function createConfiguredServerApp(
         buffer: req.body,
       });
 
-      const result = await dbProvider.upsertAttachmentsForStoreTx(storeId, [
+      const result = await dbProvider.upsertAttachmentsForStoreTx(auth.storeId, [
         {
           id,
           customerId,
@@ -653,8 +905,8 @@ export async function createConfiguredServerApp(
 
   // Private authenticated sync for digital receipts & manual handwritten Udhar bill photos
   app.post('/api/attachments/sync', async (req, res) => {
-    const { storeId, syncSecret } = extractStoreAuth(req);
-    if (!(await dbProvider.verifyStoreSecret(storeId, syncSecret))) {
+    const auth = await authenticateStoreRequest(req);
+    if (!auth.ok) {
       res.status(401).json({ error: 'Unauthorized store request' });
       return;
     }
@@ -695,7 +947,7 @@ export async function createConfiguredServerApp(
       }
 
       const stored = await storageProvider.putObject({
-        storeId,
+        storeId: auth.storeId,
         customerId,
         attachmentId: id,
         transactionId,
@@ -723,7 +975,7 @@ export async function createConfiguredServerApp(
     }
 
     try {
-      const result = await dbProvider.upsertAttachmentsForStoreTx(storeId, cleaned);
+      const result = await dbProvider.upsertAttachmentsForStoreTx(auth.storeId, cleaned);
       res.json({ ok: true, syncedIds: result.syncedIds, skippedIds: result.skippedIds });
     } catch {
       res.status(500).json({ error: 'Failed to store attachments' });
@@ -732,8 +984,8 @@ export async function createConfiguredServerApp(
 
   // Private authenticated single-attachment download
   app.get('/api/attachments/:attachmentId', async (req, res) => {
-    const { storeId, syncSecret } = extractStoreAuth(req);
-    if (!(await dbProvider.verifyStoreSecret(storeId, syncSecret))) {
+    const auth = await authenticateStoreRequest(req);
+    if (!auth.ok) {
       res.status(401).json({ error: 'Unauthorized store request' });
       return;
     }
@@ -744,21 +996,21 @@ export async function createConfiguredServerApp(
       return;
     }
 
-    const rawAtt = await dbProvider.getStoreAttachmentById(storeId, attachmentId);
+    const rawAtt = await dbProvider.getStoreAttachmentById(auth.storeId, attachmentId);
     if (!rawAtt) {
       res.status(404).json({ error: 'Attachment not found' });
       return;
     }
 
-    const attachment = await hydrateAttachment(storeId, rawAtt);
+    const attachment = await hydrateAttachment(auth.storeId, rawAtt);
     res.setHeader('Cache-Control', 'no-store');
     res.json({ attachment });
   });
 
   // Private authenticated list of attachments for a specific store customer
   app.get('/api/customers/:customerId/attachments', async (req, res) => {
-    const { storeId, syncSecret } = extractStoreAuth(req);
-    if (!(await dbProvider.verifyStoreSecret(storeId, syncSecret))) {
+    const auth = await authenticateStoreRequest(req);
+    if (!auth.ok) {
       res.status(401).json({ error: 'Unauthorized store request' });
       return;
     }
@@ -769,9 +1021,9 @@ export async function createConfiguredServerApp(
       return;
     }
 
-    const rawList = await dbProvider.listStoreAttachmentsForCustomer(storeId, customerId);
+    const rawList = await dbProvider.listStoreAttachmentsForCustomer(auth.storeId, customerId);
     const attachments = await Promise.all(
-      rawList.map((att) => hydrateAttachment(storeId, att))
+      rawList.map((att) => hydrateAttachment(auth.storeId, att))
     );
     res.setHeader('Cache-Control', 'no-store');
     res.json({ attachments });
@@ -883,6 +1135,7 @@ export async function createConfiguredServerApp(
     app,
     dbProvider,
     storageProvider,
+    smsProvider,
     config,
   };
 }
@@ -897,9 +1150,10 @@ export async function createServerApp(
 async function startServer() {
   const ctx = await createConfiguredServerApp();
   scheduleAutomaticSnapshots(ctx.dbProvider);
-  const httpServer = ctx.app.listen(PORT, '0.0.0.0', () => {
+  const listenPort = ctx.config.port || PORT;
+  const httpServer = ctx.app.listen(listenPort, '0.0.0.0', () => {
     console.log(
-      `KhataPOS local server running on http://0.0.0.0:${PORT} [db=${ctx.dbProvider.kind}, storage=${ctx.storageProvider.kind}]`
+      `KhataPOS server running on http://0.0.0.0:${listenPort} [mode=${ctx.config.operatingMode}, db=${ctx.dbProvider.kind}, storage=${ctx.storageProvider.kind}, sms=${ctx.smsProvider.isConfigured() ? 'enabled' : 'disabled'}]`
     );
   });
 

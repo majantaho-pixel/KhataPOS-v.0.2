@@ -11,8 +11,15 @@ import {
   getAllAttachments,
   clearAllAttachmentsStorage,
 } from '../src/utils/attachmentStorage.ts';
-import { readLocalServerConfig } from '../server/config.ts';
+import {
+  assertStrictCloudReady,
+  readLocalServerConfig,
+  readServerConfig,
+} from '../server/config.ts';
 import { LocalFilesystemStorageProvider } from '../server/storage/localProvider.ts';
+import { GcsStorageProvider } from '../server/storage/gcsProvider.ts';
+import { PostgresDatabaseProvider } from '../server/db/postgresProvider.ts';
+import { ConfiguredSmsProvider, type SmsProvider } from '../server/sms/provider.ts';
 import {
   getPakistanDateParts,
   getPakistanDateRangeBounds,
@@ -1147,6 +1154,246 @@ async function runTests(): Promise<void> {
       assert.equal(restore.profitPeriods.length, normalized.profitPeriods!.length);
       assert.equal(restore.activeProfitPeriodId, normalized.activeProfitPeriodId);
       assert.equal(restore.bills.length, 1);
+    });
+
+    await test('Dual-mode server config, strict cloud assertions, SMS/Postgres/GCS readiness behave safely offline', async () => {
+      // Auto defaults cleanly to local SQLite + LocalFS with no credentials
+      const autoEmpty = readServerConfig({});
+      assert.equal(autoEmpty.operatingMode, 'local');
+      assert.equal(autoEmpty.effectiveDbKind, 'sqlite');
+      assert.equal(autoEmpty.effectiveStorageKind, 'local_fs');
+      assert.equal(autoEmpty.smsConfigured, false);
+      assert.equal(autoEmpty.pgPoolMax, 10);
+      assert.equal(autoEmpty.cloudBlockers.length, 3);
+      assertStrictCloudReady(autoEmpty); // non-strict never throws
+
+      // Placeholder strings are ignored safely
+      const placeholderEnv = readServerConfig({
+        DATABASE_URL: 'MY_DATABASE_URL',
+        GCS_BUCKET: 'your-bucket-name',
+        TWILIO_ACCOUNT_SID: 'MY_TWILIO_SID',
+        SMS_WEBHOOK_URL: 'http://example.com/non-https-webhook', // non-loopback HTTP rejected
+      });
+      assert.equal(placeholderEnv.effectiveDbKind, 'sqlite');
+      assert.equal(placeholderEnv.effectiveStorageKind, 'local_fs');
+      assert.equal(placeholderEnv.smsConfigured, false);
+
+      // Cloud credentials activate Cloud Mode automatically
+      const cloudDetected = readServerConfig({
+        DATABASE_URL: 'postgres://user:pass@db.example.com:5432/khatapos',
+        PG_POOL_MAX: '20',
+        GCS_BUCKET: 'khatapos-prod-bucket',
+        SMS_WEBHOOK_URL: 'https://sms.example.com/otp',
+        SMS_WEBHOOK_TOKEN: 'secret-token',
+      });
+      assert.equal(cloudDetected.operatingMode, 'cloud');
+      assert.equal(cloudDetected.effectiveDbKind, 'postgresql');
+      assert.equal(cloudDetected.pgPoolMax, 20);
+      assert.equal(cloudDetected.effectiveStorageKind, 'gcs');
+      assert.equal(cloudDetected.smsConfigured, true);
+      assert.equal(cloudDetected.cloudBlockers.length, 0);
+
+      // KHATAPOS_MODE=local overrides cloud credentials safely
+      const forcedLocal = readServerConfig({
+        KHATAPOS_MODE: 'local',
+        DATABASE_URL: 'postgres://user:pass@db.example.com:5432/khatapos',
+        GCS_BUCKET: 'khatapos-prod-bucket',
+      });
+      assert.equal(forcedLocal.operatingMode, 'local');
+      assert.equal(forcedLocal.effectiveDbKind, 'sqlite');
+      assert.equal(forcedLocal.effectiveStorageKind, 'local_fs');
+
+      // KHATAPOS_STRICT_CLOUD=true throws loudly when required cloud infrastructure is missing
+      assert.throws(() => {
+        assertStrictCloudReady(
+          readServerConfig({
+            KHATAPOS_STRICT_CLOUD: 'true',
+          })
+        );
+      }, /KHATAPOS_STRICT_CLOUD=true requires cloud backends/);
+
+      // ConfiguredSmsProvider safely inactive offline, configured when webhook is present
+      const inactiveSms = new ConfiguredSmsProvider(autoEmpty);
+      assert.equal(inactiveSms.isConfigured(), false);
+      assert.equal(inactiveSms.getReadiness().state, 'INACTIVE');
+
+      const activeSms = new ConfiguredSmsProvider(cloudDetected);
+      assert.equal(activeSms.isConfigured(), true);
+      assert.equal(activeSms.getReadiness().state, 'CONFIGURED');
+      assert.equal(activeSms.getReadiness().backend, 'webhook');
+
+      // PostgresDatabaseProvider & GcsStorageProvider instantiate cleanly without live credentials
+      const pgProv = new PostgresDatabaseProvider({
+        connectionString: cloudDetected.databaseUrl,
+        poolMax: cloudDetected.pgPoolMax,
+        sslMode: 'require',
+      });
+      assert.equal(pgProv.kind, 'postgresql');
+      await pgProv.close();
+
+      const gcsProv = new GcsStorageProvider('khatapos-test-bucket', 'khatapos-attachments');
+      assert.equal(gcsProv.kind, 'gcs');
+      assert.equal(gcsProv.getReadiness().state, 'CONFIGURED');
+
+      // Unconfigured SMS returns HTTP 503 cleanly on /api/auth/request-otp
+      const uncfgOtpRes = await fetch(`${baseUrl}/api/auth/request-otp`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phone: '03001234567', purpose: 'register' }),
+      });
+      assert.equal(uncfgOtpRes.status, 503);
+    });
+
+    await test('Multi-device OTP auth, recovery key, device revocation, and account deletion work end-to-end with SmsProvider', async () => {
+      const authTempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'khatapos-auth-test-'));
+      const sentOtps: Array<{ phone: string; otp: string; purpose: string }> = [];
+      const mockSms: SmsProvider = {
+        isConfigured: () => true,
+        getReadiness: () => ({
+          state: 'ACTIVE',
+          backend: 'webhook',
+          detail: 'In-memory test SMS dispatcher',
+        }),
+        async sendOtp(phoneE164, otp, purpose) {
+          sentOtps.push({ phone: phoneE164, otp, purpose });
+          return { delivery: 'webhook' };
+        },
+      };
+
+      const authCtx = await createConfiguredServerApp({
+        config: readServerConfig({
+          NODE_ENV: 'production',
+          KHATAPOS_MODE: 'local',
+          KHATAPOS_DATA_DIR: authTempDir,
+        }),
+        smsProvider: mockSms,
+      });
+      const authServer = authCtx.app.listen(0, '127.0.0.1');
+      await new Promise<void>((resolve) => authServer.once('listening', () => resolve()));
+      const { port: authPort } = authServer.address() as AddressInfo;
+      const authUrl = `http://127.0.0.1:${authPort}`;
+
+      try {
+        // Seed initial store on Device 1
+        const initSync = await fetch(`${authUrl}/api/sync`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-Idempotency-Key': 'auth_seed_1' },
+          body: JSON.stringify({
+            shopName: 'Madina Auth Shop',
+            products: [
+              { id: 'p_auth_1', name: 'Tea', type: 'packed', price: 250, costPrice: 200, stock: 10, lowLimit: 2 },
+            ],
+            customers: [],
+            bills: [],
+          }),
+        });
+        assert.equal(initSync.status, 200);
+        const initData = await initSync.json();
+        const authStoreId = initData.storeId as string;
+        const dev1Secret = initData.syncSecret as string;
+
+        // 1. Register & link phone via OTP on Device 1
+        const reqReg = await fetch(`${authUrl}/api/auth/request-otp`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ phone: '03009876543', purpose: 'register' }),
+        });
+        assert.equal(reqReg.status, 200);
+        const reqRegJson = await reqReg.json();
+        assert.equal(sentOtps.length, 1);
+
+        const verReg = await fetch(`${authUrl}/api/auth/verify-otp`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            challengeId: reqRegJson.challengeId,
+            phone: '03009876543',
+            otp: sentOtps[0].otp,
+            purpose: 'register',
+            deviceName: 'Owner Phone 1',
+            existingStoreId: authStoreId,
+            existingSyncSecret: dev1Secret,
+          }),
+        });
+        assert.equal(verReg.status, 200);
+        const verRegJson = await verReg.json();
+        assert.equal(verRegJson.storeId, authStoreId);
+        assert.ok(verRegJson.recoveryKey);
+        const recoveryKey1 = verRegJson.recoveryKey as string;
+        const regDev1Secret = verRegJson.syncSecret as string;
+
+        // 2. Recover account on Device 2 using Recovery Key alone
+        const recoverRes = await fetch(`${authUrl}/api/auth/recover`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            phone: '+923009876543',
+            recoveryKey: recoveryKey1,
+            deviceName: 'Backup Tablet 2',
+          }),
+        });
+        assert.equal(recoverRes.status, 200);
+        const recoverJson = await recoverRes.json();
+        assert.equal(recoverJson.storeId, authStoreId);
+        const dev2Secret = recoverJson.syncSecret as string;
+        const dev2Id = recoverJson.deviceId as string;
+
+        // 3. Device 2 lists active devices & can restore store data
+        const devicesRes = await fetch(`${authUrl}/api/auth/devices`, {
+          headers: { 'X-Store-Id': authStoreId, Authorization: `Bearer ${dev2Secret}` },
+        });
+        assert.equal(devicesRes.status, 200);
+        const { devices } = await devicesRes.json();
+        assert.equal(devices.length, 2);
+
+        // 4. Device 1 revokes Device 2 -> Device 2 is immediately blocked (401)
+        const revokeDev2 = await fetch(`${authUrl}/api/auth/devices/${encodeURIComponent(dev2Id)}/revoke`, {
+          method: 'POST',
+          headers: { 'X-Store-Id': authStoreId, Authorization: `Bearer ${regDev1Secret}` },
+        });
+        assert.equal(revokeDev2.status, 200);
+        const blockedRestore = await fetch(`${authUrl}/api/store/restore`, {
+          headers: { 'X-Store-Id': authStoreId, Authorization: `Bearer ${dev2Secret}` },
+        });
+        assert.equal(blockedRestore.status, 401);
+
+        // 5. Rotate Recovery Key invalidates old key
+        const rotateRes = await fetch(`${authUrl}/api/auth/recovery-key/rotate`, {
+          method: 'POST',
+          headers: { 'X-Store-Id': authStoreId, Authorization: `Bearer ${regDev1Secret}` },
+        });
+        assert.equal(rotateRes.status, 200);
+        const rotateJson = await rotateRes.json();
+        assert.notEqual(rotateJson.recoveryKey, recoveryKey1);
+
+        const oldKeyAttempt = await fetch(`${authUrl}/api/auth/recover`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            phone: '03009876543',
+            recoveryKey: recoveryKey1,
+            deviceName: 'Rogue',
+          }),
+        });
+        assert.equal(oldKeyAttempt.status, 401);
+
+        // 6. Delete account permanently removes store
+        const delRes = await fetch(`${authUrl}/api/account`, {
+          method: 'DELETE',
+          headers: { 'X-Store-Id': authStoreId, Authorization: `Bearer ${regDev1Secret}` },
+        });
+        assert.equal(delRes.status, 200);
+        const afterDelRestore = await fetch(`${authUrl}/api/store/restore`, {
+          headers: { 'X-Store-Id': authStoreId, Authorization: `Bearer ${regDev1Secret}` },
+        });
+        assert.equal(afterDelRestore.status, 401);
+      } finally {
+        await new Promise<void>((resolve) => authServer.close(() => resolve()));
+        await authCtx.dbProvider.close();
+        fs.rmSync(authTempDir, { recursive: true, force: true });
+      }
     });
 
     console.log(`\nAll ${passed} KhataPOS automated tests passed!`);

@@ -155,7 +155,7 @@ export class SqliteDatabaseProvider implements DatabaseProvider {
     this.db = conn;
   }
 
-  async checkHealth(): Promise<{ ok: boolean; kind: 'sqlite'; detail?: string }> {
+  async checkHealth(): Promise<{ ok: boolean; kind: 'sqlite' | 'postgresql'; detail?: string }> {
     try {
       const row = this.getDb().prepare('SELECT 1 AS ok').get() as { ok: number } | undefined;
       return { ok: row?.ok === 1, kind: 'sqlite' };

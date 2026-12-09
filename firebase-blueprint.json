@@ -1,0 +1,115 @@
+{
+  "entities": {
+    "UserPublic": {
+      "title": "UserPublic",
+      "description": "Publicly minimal owner profile metadata keyed by Firebase UID",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "createdAt", "updatedAt"]
+    },
+    "UserPrivate": {
+      "title": "UserPrivate",
+      "description": "Private PII and linked store metadata accessible strictly to owner UID",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "phone": { "type": "string", "maxLength": 32 },
+        "email": { "type": "string", "maxLength": 160 },
+        "storeId": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "updatedAt"]
+    },
+    "StoreRecord": {
+      "title": "StoreRecord",
+      "description": "Owner store metadata mirrored for cloud recovery",
+      "type": "object",
+      "properties": {
+        "storeId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "shopName": { "type": "string", "maxLength": 160 },
+        "sharingPreference": { "type": "string", "enum": ["whatsapp", "sms"] },
+        "lastSync": { "type": "string", "format": "date-time" }
+      },
+      "required": ["storeId", "ownerUid", "lastSync"]
+    },
+    "ProductRecord": {
+      "title": "ProductRecord",
+      "description": "Store inventory product item",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "type": { "type": "string", "enum": ["loose", "packed"] },
+        "price": { "type": "number" },
+        "costPrice": { "type": "number" },
+        "stock": { "type": "number" },
+        "lowLimit": { "type": "number" }
+      },
+      "required": ["id", "ownerUid", "name", "type", "price", "stock"]
+    },
+    "CustomerRecord": {
+      "title": "CustomerRecord",
+      "description": "Customer Khata summary record (compact; receipts stay in object/server storage)",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "phone": { "type": "string", "maxLength": 32 },
+        "portalCode": { "type": "string", "maxLength": 32 },
+        "balance": { "type": "number" },
+        "entryCount": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerUid", "name", "balance", "updatedAt"]
+    },
+    "BillRecord": {
+      "title": "BillRecord",
+      "description": "Point of sale bill metadata record",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "date": { "type": "string", "format": "date-time" },
+        "paymentMode": { "type": "string", "enum": ["Cash", "Online", "Udhar"] },
+        "customerName": { "type": "string", "maxLength": 160 },
+        "total": { "type": "number" },
+        "paidAmount": { "type": "number" }
+      },
+      "required": ["id", "ownerUid", "date", "paymentMode", "total"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserPublic" },
+      "description": "Public owner reference document"
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/UserPrivate" },
+      "description": "Strictly isolated PII document for owner phone and store link"
+    },
+    "/stores/{storeId}": {
+      "schema": { "$ref": "#/entities/StoreRecord" },
+      "description": "Owner-scoped store cloud backup document"
+    },
+    "/stores/{storeId}/products/{productId}": {
+      "schema": { "$ref": "#/entities/ProductRecord" },
+      "description": "Owner-scoped inventory items"
+    },
+    "/stores/{storeId}/customers/{customerId}": {
+      "schema": { "$ref": "#/entities/CustomerRecord" },
+      "description": "Owner-scoped customer Khata balances"
+    },
+    "/stores/{storeId}/bills/{billId}": {
+      "schema": { "$ref": "#/entities/BillRecord" },
+      "description": "Owner-scoped POS bill summaries"
+    }
+  }
+}

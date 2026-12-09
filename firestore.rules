@@ -1,0 +1,206 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Global Safety Net: Deny all access by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 2. Hardened Global Helpers
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && (
+        request.auth.token.email_verified == true ||
+        request.auth.token.phone_number != null
+      );
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOwnerUid(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isStoreOwner(storeId) {
+      return isVerifiedUser()
+        && isValidId(storeId)
+        && exists(/databases/$(database)/documents/stores/$(storeId))
+        && get(/databases/$(database)/documents/stores/$(storeId)).data.ownerUid == request.auth.uid;
+    }
+
+    function isValidUserPublic(data, userId) {
+      return data.keys().hasAll(['uid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'createdAt', 'updatedAt'])
+        && data.uid is string
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && (!('displayName' in data) || (data.displayName is string && data.displayName.size() <= 120))
+        && data.createdAt is string && data.createdAt.size() <= 64
+        && data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    function isValidUserPrivate(data, userId) {
+      return data.keys().hasAll(['uid', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'phone', 'email', 'storeId', 'updatedAt'])
+        && data.uid is string
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && (!('phone' in data) || (data.phone is string && data.phone.size() <= 32))
+        && (!('email' in data) || (data.email is string && data.email.size() <= 160))
+        && (!('storeId' in data) || (data.storeId is string && data.storeId.size() <= 128))
+        && data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    function isValidStoreRecord(data, storeId) {
+      return data.keys().hasAll(['storeId', 'ownerUid', 'lastSync'])
+        && data.keys().hasOnly(['storeId', 'ownerUid', 'shopName', 'sharingPreference', 'lastSync'])
+        && data.storeId is string
+        && data.storeId == storeId
+        && data.ownerUid is string
+        && data.ownerUid == request.auth.uid
+        && (!('shopName' in data) || (data.shopName is string && data.shopName.size() <= 160))
+        && (!('sharingPreference' in data) || data.sharingPreference in ['whatsapp', 'sms'])
+        && data.lastSync is string && data.lastSync.size() <= 64;
+    }
+
+    function isValidProductRecord(data, productId) {
+      return data.keys().hasAll(['id', 'ownerUid', 'name', 'type', 'price', 'stock'])
+        && data.keys().hasOnly(['id', 'ownerUid', 'name', 'type', 'price', 'costPrice', 'stock', 'lowLimit'])
+        && data.id is string
+        && data.id == productId
+        && data.ownerUid is string
+        && data.ownerUid == request.auth.uid
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 160
+        && data.type in ['loose', 'packed']
+        && (data.price is int || data.price is float) && data.price >= 0
+        && (!('costPrice' in data) || ((data.costPrice is int || data.costPrice is float) && data.costPrice >= 0))
+        && (data.stock is int || data.stock is float) && data.stock >= 0
+        && (!('lowLimit' in data) || ((data.lowLimit is int || data.lowLimit is float) && data.lowLimit >= 0));
+    }
+
+    function isValidCustomerRecord(data, customerId) {
+      return data.keys().hasAll(['id', 'ownerUid', 'name', 'balance', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerUid', 'name', 'phone', 'portalCode', 'balance', 'entryCount', 'updatedAt'])
+        && data.id is string
+        && data.id == customerId
+        && data.ownerUid is string
+        && data.ownerUid == request.auth.uid
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 160
+        && (!('phone' in data) || (data.phone is string && data.phone.size() <= 32))
+        && (!('portalCode' in data) || (data.portalCode is string && data.portalCode.size() <= 32))
+        && (data.balance is int || data.balance is float)
+        && (!('entryCount' in data) || (data.entryCount is int && data.entryCount >= 0))
+        && data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    function isValidBillRecord(data, billId) {
+      return data.keys().hasAll(['id', 'ownerUid', 'date', 'paymentMode', 'total'])
+        && data.keys().hasOnly(['id', 'ownerUid', 'date', 'paymentMode', 'customerName', 'total', 'paidAmount'])
+        && data.id is string
+        && data.id == billId
+        && data.ownerUid is string
+        && data.ownerUid == request.auth.uid
+        && data.date is string && data.date.size() <= 64
+        && data.paymentMode in ['Cash', 'Online', 'Udhar']
+        && (!('customerName' in data) || (data.customerName is string && data.customerName.size() <= 160))
+        && (data.total is int || data.total is float) && data.total >= 0
+        && (!('paidAmount' in data) || ((data.paidAmount is int || data.paidAmount is float) && data.paidAmount >= 0));
+    }
+
+    // 3. Collection Rules
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwnerUid(userId);
+      allow list: if false;
+      allow create: if isVerifiedUser() && isValidId(userId) && isOwnerUid(userId) && isValidUserPublic(incoming(), userId);
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && isOwnerUid(userId)
+        && isValidUserPublic(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt']);
+      allow delete: if isVerifiedUser() && isValidId(userId) && isOwnerUid(userId);
+
+      match /private/{docId} {
+        allow get: if isValidId(userId) && isValidId(docId) && isOwnerUid(userId);
+        allow list: if isOwnerUid(userId) && resource.data.uid == request.auth.uid;
+        allow create: if isVerifiedUser() && isValidId(userId) && isValidId(docId) && isOwnerUid(userId) && isValidUserPrivate(incoming(), userId);
+        allow update: if isVerifiedUser()
+          && isValidId(userId)
+          && isValidId(docId)
+          && isOwnerUid(userId)
+          && isValidUserPrivate(incoming(), userId)
+          && incoming().uid == existing().uid
+          && incoming().diff(existing()).affectedKeys().hasOnly(['phone', 'email', 'storeId', 'updatedAt']);
+        allow delete: if isVerifiedUser() && isValidId(userId) && isValidId(docId) && isOwnerUid(userId);
+      }
+    }
+
+    match /stores/{storeId} {
+      allow get: if isValidId(storeId) && isSignedIn() && existing().ownerUid == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.ownerUid == request.auth.uid;
+      allow create: if isVerifiedUser() && isValidId(storeId) && isValidStoreRecord(incoming(), storeId);
+      allow update: if isVerifiedUser()
+        && isValidId(storeId)
+        && existing().ownerUid == request.auth.uid
+        && isValidStoreRecord(incoming(), storeId)
+        && incoming().storeId == existing().storeId
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().diff(existing()).affectedKeys().hasOnly(['shopName', 'sharingPreference', 'lastSync']);
+      allow delete: if isVerifiedUser() && isValidId(storeId) && existing().ownerUid == request.auth.uid;
+
+      match /products/{productId} {
+        allow get: if isValidId(productId) && isStoreOwner(storeId);
+        allow list: if isSignedIn() && resource.data.ownerUid == request.auth.uid;
+        allow create: if isValidId(productId) && isStoreOwner(storeId) && isValidProductRecord(incoming(), productId);
+        allow update: if isValidId(productId)
+          && isStoreOwner(storeId)
+          && isValidProductRecord(incoming(), productId)
+          && incoming().id == existing().id
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'type', 'price', 'costPrice', 'stock', 'lowLimit']);
+        allow delete: if isValidId(productId) && isStoreOwner(storeId);
+      }
+
+      match /customers/{customerId} {
+        allow get: if isValidId(customerId) && isStoreOwner(storeId);
+        allow list: if isSignedIn() && resource.data.ownerUid == request.auth.uid;
+        allow create: if isValidId(customerId) && isStoreOwner(storeId) && isValidCustomerRecord(incoming(), customerId);
+        allow update: if isValidId(customerId)
+          && isStoreOwner(storeId)
+          && isValidCustomerRecord(incoming(), customerId)
+          && incoming().id == existing().id
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'phone', 'portalCode', 'balance', 'entryCount', 'updatedAt']);
+        allow delete: if isValidId(customerId) && isStoreOwner(storeId);
+      }
+
+      match /bills/{billId} {
+        allow get: if isValidId(billId) && isStoreOwner(storeId);
+        allow list: if isSignedIn() && resource.data.ownerUid == request.auth.uid;
+        allow create: if isValidId(billId) && isStoreOwner(storeId) && isValidBillRecord(incoming(), billId);
+        allow update: if isValidId(billId)
+          && isStoreOwner(storeId)
+          && isValidBillRecord(incoming(), billId)
+          && incoming().id == existing().id
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().diff(existing()).affectedKeys().hasOnly(['customerName', 'paidAmount']);
+        allow delete: if isValidId(billId) && isStoreOwner(storeId);
+      }
+    }
+  }
+}

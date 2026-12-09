@@ -161,9 +161,9 @@ export interface StoreMigrationDump {
 }
 
 export interface DatabaseProvider {
-  readonly kind: 'sqlite';
+  readonly kind: 'sqlite' | 'postgresql';
   initAndMigrate(): Promise<void>;
-  checkHealth(): Promise<{ ok: boolean; kind: 'sqlite'; detail?: string }>;
+  checkHealth(): Promise<{ ok: boolean; kind: 'sqlite' | 'postgresql'; detail?: string }>;
   close(): Promise<void>;
 
   verifyDeviceAuth(

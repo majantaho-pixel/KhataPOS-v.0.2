@@ -1,0 +1,14 @@
+node_modules
+dist
+.data
+.git
+.aistudio
+android/.gradle
+android/app/build
+android/build
+*.apk
+*.aab
+*.log
+.env
+.env.local
+.env.production

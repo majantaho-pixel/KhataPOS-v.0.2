@@ -1,13 +1,13 @@
-export type StorageStatusState = 'ACTIVE' | 'ERROR';
+export type StorageStatusState = 'ACTIVE' | 'CONFIGURED' | 'INACTIVE' | 'ERROR';
 
 export interface StorageReadiness {
-  provider: 'local_fs';
+  provider: 'local_fs' | 'gcs';
   state: StorageStatusState;
   detail: string;
 }
 
 export interface StoredObjectMeta {
-  storageBackend: 'local_fs';
+  storageBackend: 'local_fs' | 'gcs';
   objectKey: string;
   sizeBytes: number;
   sha256: string;
@@ -29,7 +29,7 @@ export interface PutObjectParams {
 }
 
 export interface AttachmentObjectStorageProvider {
-  readonly kind: 'local_fs';
+  readonly kind: 'local_fs' | 'gcs';
   getState(): StorageStatusState;
   getReadiness(): StorageReadiness;
   validate(): Promise<StorageReadiness>;

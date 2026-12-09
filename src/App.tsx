@@ -62,6 +62,7 @@ import {
   syncAttachmentsToCloud,
   syncStoreToLocalServer,
 } from './utils/cloudSync';
+import { mirrorStoreSummaryToFirestore, testFirestoreConnection } from './lib/firebase';
 import {
   clearAllAttachmentsStorage,
   deleteAttachmentsForCustomer,
@@ -253,9 +254,10 @@ export default function App() {
     [simulatedOffline, browserOffline]
   );
 
-  // Hydrate offline receipt & handwritten bill attachments from IndexedDB at startup
+  // Hydrate offline receipt & handwritten bill attachments from IndexedDB at startup + validate Firebase link
   useEffect(() => {
     let active = true;
+    void testFirestoreConnection();
     if (isLocalServerReachable(state.cloudServerUrl)) {
       void fetchLocalServerConfig(state.cloudServerUrl)
         .then((cfg) => {
@@ -328,6 +330,7 @@ export default function App() {
           };
           saveToLocal(synced);
           await syncPendingAttachments(synced);
+          void mirrorStoreSummaryToFirestore(synced).catch(() => undefined);
           if (showSuccessToast && !hasNewerEdits) showToast('Local backup saved!');
           return synced;
         } catch {
@@ -1356,6 +1359,7 @@ export default function App() {
     setCart([]);
     setSelectedCustomerId(merged.customers[0]?.id || '');
     persistState(merged, true);
+    void mirrorStoreSummaryToFirestore(merged).catch(() => undefined);
     showToast(`Backup restored (${merged.products.length} items, ${merged.customers.length} customers)`);
   };
 
