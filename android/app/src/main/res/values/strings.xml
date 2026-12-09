@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">KhataPOS</string>
+    <string name="title_activity_main">KhataPOS</string>
+    <string name="package_name">com.khatapos.app</string>
+    <string name="custom_url_scheme">com.khatapos.app</string>
+</resources>

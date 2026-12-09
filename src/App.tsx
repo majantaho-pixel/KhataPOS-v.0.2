@@ -1,0 +1,2202 @@
+import React, { useEffect, useState, useCallback, useRef } from 'react';
+import {
+  ShoppingBag,
+  Users,
+  Package,
+  BarChart3,
+  Search,
+  Wifi,
+  WifiOff,
+  RefreshCw,
+  X,
+  ArrowRight,
+  Settings,
+  Calculator,
+  FileText,
+  ArrowUpDown,
+  Lock,
+} from 'lucide-react';
+import { AnimatePresence } from 'motion/react';
+import {
+  AppDensity,
+  AppLanguage,
+  Bill,
+  BillItem,
+  CartItem,
+  Customer,
+  KiranaAppState,
+  LedgerAttachment,
+  LedgerEntry,
+  PaymentMode,
+  PosSortMode,
+  Product,
+  ProfitPeriodRecord,
+  SecuritySettings,
+  SettingsSubScreen,
+  SharingPreference,
+  StockLot,
+  TabId,
+} from './types';
+import {
+  STORAGE_KEY,
+  LEGACY_STORAGE_KEY,
+  createEmptyStoreState,
+  normalizeKiranaState,
+  formatWeight,
+} from './data/defaultData';
+import {
+  computeCustomerAccounting,
+  roundCurrency,
+  roundWeightKg,
+} from './utils/ledgerAccounting';
+import {
+  clearCustomerKhataRemote,
+  deleteCustomerRemote,
+  deleteProductRemote,
+  fetchAttachmentFromCloud,
+  fetchLocalServerConfig,
+  generateSyncIdempotencyKey,
+  isLocalServerReachable,
+  requestCustomerShareLink,
+  revokeCustomerShareLink,
+  syncAttachmentsToCloud,
+  syncStoreToLocalServer,
+} from './utils/cloudSync';
+import {
+  clearAllAttachmentsStorage,
+  deleteAttachmentsForCustomer,
+  getAllAttachments,
+  getAttachmentById,
+  markAttachmentsSyncStatus,
+  saveAttachmentNonOverwriting,
+  type CompressedUploadResult,
+} from './utils/attachmentStorage';
+import { generateReceiptCanvasData } from './utils/receiptGenerator';
+import {
+  isBiometricPromptActive,
+  isSecurityConfigured,
+  resolveProtectedTabAccess,
+} from './utils/security';
+import { sortPosProducts } from './utils/recordsMetrics';
+import {
+  allocateFifoCostForLine,
+  applyProductSaveToLots,
+  ensureProfitPeriods,
+  reconcileOpeningStockLots,
+  startNewProfitPeriod,
+} from './utils/profitAndLots';
+import { LooseCalculatorModal } from './components/LooseCalculatorModal';
+import { CartPanel } from './components/CartPanel';
+import { ReceiptModal } from './components/ReceiptModal';
+import { RateListModal } from './components/RateListModal';
+import { AttachmentPreviewModal } from './components/AttachmentPreviewModal';
+import { KhataView } from './components/KhataView';
+import { StockView, type NewShipmentInput } from './components/StockView';
+import { RecordsView } from './components/RecordsView';
+import { SettingsView } from './components/SettingsView';
+import { AddCustomerModal } from './components/AddCustomerModal';
+import { AuthGateModal } from './components/AuthGateModal';
+import { DeleteWarningModal } from './components/DeleteWarningModal';
+import { PopupCalculatorModal } from './components/PopupCalculatorModal';
+import { BrandMark, SplashLogo } from './components/SplashLogo';
+
+function loadInitialState(): KiranaAppState {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && Array.isArray(parsed.products) && Array.isArray(parsed.customers)) {
+        return normalizeKiranaState(parsed, false);
+      }
+    }
+    const legacyRaw = localStorage.getItem(LEGACY_STORAGE_KEY);
+    if (legacyRaw) {
+      const legacyParsed = JSON.parse(legacyRaw);
+      if (legacyParsed && Array.isArray(legacyParsed.products)) {
+        const migrated = normalizeKiranaState(legacyParsed, true);
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(migrated));
+        return migrated;
+      }
+    }
+  } catch {
+    // ignore storage read errors and fall back to clean store
+  }
+  return createEmptyStoreState();
+}
+
+type ProtectedWorkflow =
+  | { action: 'clear-khata'; customer: Customer; step: 'confirm' | 'auth' }
+  | { action: 'delete-customer'; customer: Customer; step: 'confirm' | 'auth' | 'final-confirm' }
+  | { action: 'clear-all-data'; step: 'confirm' | 'auth' | 'final-confirm' }
+  | null;
+
+interface VerifiedActionProof {
+  nonce: string;
+  action: 'clear-khata' | 'delete-customer' | 'clear-all-data';
+  customerId: string;
+  issuedAt: number;
+}
+
+function generateActionNonce(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `sec_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+}
+
+export default function App() {
+  const [state, setState] = useState<KiranaAppState>(loadInitialState);
+  const stateRef = useRef<KiranaAppState>(state);
+  stateRef.current = state;
+
+  const [activeTab, setActiveTab] = useState<TabId>('pos');
+  const [settingsSubScreen, setSettingsSubScreen] = useState<SettingsSubScreen>('menu');
+  const [posFilter, setPosFilter] = useState<'all' | 'loose' | 'packed'>('all');
+  const [posSearch, setPosSearch] = useState('');
+  const [cart, setCart] = useState<CartItem[]>([]);
+  const [paymentMode, setPaymentMode] = useState<PaymentMode>('Cash');
+  const [selectedCustomerId, setSelectedCustomerId] = useState<string>('');
+  const [partialPaidInput, setPartialPaidInput] = useState<string>('');
+
+  const [browserOffline, setBrowserOffline] = useState<boolean>(
+    typeof navigator !== 'undefined' ? !navigator.onLine : false
+  );
+  const [simulatedOffline, setSimulatedOffline] = useState<boolean>(false);
+  const [isSyncing, setIsSyncing] = useState<boolean>(false);
+  const [isSubmittingBill, setIsSubmittingBill] = useState<boolean>(false);
+
+  const [looseProduct, setLooseProduct] = useState<Product | null>(null);
+  const [mobileCartOpen, setMobileCartOpen] = useState<boolean>(false);
+  const [activeReceipt, setActiveReceipt] = useState<Bill | null>(null);
+  const [rateListOpen, setRateListOpen] = useState<boolean>(false);
+  const [attachmentMap, setAttachmentMap] = useState<Record<string, LedgerAttachment>>({});
+  const [previewAttachmentState, setPreviewAttachmentState] = useState<{
+    attachment: LedgerAttachment;
+    title: string;
+    subtitle?: string;
+    amountLabel?: string;
+  } | null>(null);
+  const [newCustomerContext, setNewCustomerContext] = useState<'none' | 'cart' | 'khata'>('none');
+  const [portalExternallyReachable, setPortalExternallyReachable] = useState<boolean | null>(null);
+  const [showSplash, setShowSplash] = useState<boolean>(true);
+  const [isAppLocked, setIsAppLocked] = useState<boolean>(() =>
+    Boolean(state.security?.appLockEnabled && isSecurityConfigured(state.security))
+  );
+  const [protectedTabUnlocked, setProtectedTabUnlocked] = useState<boolean>(false);
+  const [pendingTabAuth, setPendingTabAuth] = useState<{
+    tab: TabId;
+    subScreen?: SettingsSubScreen;
+  } | null>(null);
+  const [calculatorOpen, setCalculatorOpen] = useState<boolean>(false);
+  const [protectedWorkflow, setProtectedWorkflow] = useState<ProtectedWorkflow>(null);
+  const authProofRef = useRef<VerifiedActionProof | null>(null);
+  const lastBackgroundAtRef = useRef<number | null>(null);
+  const isSubmittingBillRef = useRef<boolean>(false);
+  const syncRevisionRef = useRef<number>(0);
+  const syncQueueRef = useRef<Promise<KiranaAppState>>(Promise.resolve(state));
+
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+
+  const offline = simulatedOffline || browserOffline;
+  const securityConfigured = isSecurityConfigured(state.security);
+
+  const showToast = useCallback((msg: string) => {
+    setToastMsg(msg);
+    if (toastTimerRef.current) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => {
+      setToastMsg(null);
+    }, 2600);
+  }, []);
+
+  const saveToLocal = useCallback((next: KiranaAppState) => {
+    stateRef.current = next;
+    setState(next);
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      // ignore storage quota errors
+    }
+  }, []);
+
+  const syncPendingAttachments = useCallback(
+    async (targetState: KiranaAppState) => {
+      if (simulatedOffline || browserOffline) return;
+      if (!targetState.storeId || !targetState.syncSecret) return;
+      if (!isLocalServerReachable(targetState.cloudServerUrl)) return;
+
+      try {
+        const all = await getAllAttachments();
+        const pending = all.filter((att) => att.syncStatus !== 'synced');
+        if (pending.length === 0) return;
+
+        for (let i = 0; i < pending.length; i += 10) {
+          const batch = pending.slice(i, i + 10);
+          const result = await syncAttachmentsToCloud(targetState, batch);
+          if (result.syncedIds.length > 0) {
+            await markAttachmentsSyncStatus(result.syncedIds, 'synced');
+            setAttachmentMap((prev) => {
+              const next = { ...prev };
+              for (const id of result.syncedIds) {
+                if (next[id]) next[id] = { ...next[id], syncStatus: 'synced' };
+              }
+              return next;
+            });
+          }
+        }
+      } catch {
+        // Keep attachments safely queued locally in IndexedDB
+      }
+    },
+    [simulatedOffline, browserOffline]
+  );
+
+  // Hydrate offline receipt & handwritten bill attachments from IndexedDB at startup
+  useEffect(() => {
+    let active = true;
+    if (isLocalServerReachable(state.cloudServerUrl)) {
+      void fetchLocalServerConfig(state.cloudServerUrl)
+        .then((cfg) => {
+          if (active) setPortalExternallyReachable(cfg.portalExternallyReachable);
+        })
+        .catch(() => undefined);
+    }
+
+    void (async () => {
+      try {
+        const list = await getAllAttachments();
+        if (!active) return;
+        const map: Record<string, LedgerAttachment> = {};
+        for (const att of list) {
+          map[att.id] = att;
+        }
+        setAttachmentMap(map);
+      } catch {
+        // Ignore storage read failure gracefully
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [state.cloudServerUrl]);
+
+  const executeCloudSync = useCallback(
+    async (targetState?: KiranaAppState, showSuccessToast = false): Promise<KiranaAppState> => {
+      const runTask = async (): Promise<KiranaAppState> => {
+        const fallbackCandidate = targetState || stateRef.current;
+        if (simulatedOffline || browserOffline) {
+          if (showSuccessToast) showToast('Saved locally on this device');
+          return fallbackCandidate;
+        }
+        if (!isLocalServerReachable(fallbackCandidate.cloudServerUrl)) {
+          if (showSuccessToast) {
+            showToast('Backup saved locally on this device');
+          }
+          return fallbackCandidate;
+        }
+
+        const snapshotRevision = syncRevisionRef.current;
+        const latestBeforeSend = stateRef.current;
+        const payloadState: KiranaAppState = {
+          ...latestBeforeSend,
+          pendingSyncKey: latestBeforeSend.pendingSyncKey || generateSyncIdempotencyKey(),
+        };
+
+        setIsSyncing(true);
+        try {
+          const res = await syncStoreToLocalServer(payloadState);
+          const current = stateRef.current;
+          const hasNewerEdits = syncRevisionRef.current !== snapshotRevision;
+          const syncedCustomers = current.customers.map((c) => ({
+            ...c,
+            shareToken: res.activeTokens[c.id] ?? c.shareToken ?? null,
+            shareUrl: res.shareUrls[c.id] ?? c.shareUrl ?? null,
+          }));
+          const synced: KiranaAppState = {
+            ...current,
+            storeId: res.storeId,
+            syncSecret: res.syncSecret || current.syncSecret,
+            customers: syncedCustomers,
+            deletedProductIds: hasNewerEdits ? current.deletedProductIds : [],
+            pendingSync: hasNewerEdits ? Math.max(1, current.pendingSync || 1) : 0,
+            pendingSyncKey: hasNewerEdits
+              ? current.pendingSyncKey || generateSyncIdempotencyKey()
+              : undefined,
+            lastSync: res.lastSync,
+          };
+          saveToLocal(synced);
+          await syncPendingAttachments(synced);
+          if (showSuccessToast && !hasNewerEdits) showToast('Local backup saved!');
+          return synced;
+        } catch {
+          const current = stateRef.current;
+          const pendingFallback: KiranaAppState = {
+            ...current,
+            pendingSync: Math.max(1, current.pendingSync || 0),
+            pendingSyncKey: current.pendingSyncKey || generateSyncIdempotencyKey(),
+          };
+          saveToLocal(pendingFallback);
+          if (showSuccessToast) showToast('Saved to device storage');
+          return pendingFallback;
+        } finally {
+          setIsSyncing(false);
+        }
+      };
+
+      const queued = syncQueueRef.current.then(runTask, runTask);
+      syncQueueRef.current = queued;
+      return queued;
+    },
+    [simulatedOffline, browserOffline, saveToLocal, showToast, syncPendingAttachments]
+  );
+
+  const persistState = useCallback(
+    (nextState: KiranaAppState, recordPending = true) => {
+      if (recordPending) {
+        syncRevisionRef.current += 1;
+      }
+      const updated: KiranaAppState = {
+        ...nextState,
+        pendingSync: recordPending ? (nextState.pendingSync || 0) + 1 : nextState.pendingSync,
+        pendingSyncKey: recordPending
+          ? generateSyncIdempotencyKey()
+          : nextState.pendingSyncKey,
+      };
+      saveToLocal(updated);
+
+      if (recordPending && !offline && isLocalServerReachable(updated.cloudServerUrl)) {
+        void executeCloudSync(undefined, false);
+      }
+    },
+    [offline, saveToLocal, executeCloudSync]
+  );
+
+  const runCloudSync = useCallback(() => {
+    void executeCloudSync(stateRef.current, true);
+  }, [executeCloudSync]);
+
+  // Phase 1: Automatic App Lock when returning from background / screen lock
+  useEffect(() => {
+    const markBackground = () => {
+      if (isBiometricPromptActive()) return;
+      lastBackgroundAtRef.current = Date.now();
+    };
+
+    const handleResume = (requireDelayMs: number) => {
+      if (isBiometricPromptActive()) {
+        lastBackgroundAtRef.current = null;
+        return;
+      }
+      const sec = stateRef.current.security;
+      const shouldProtect = Boolean(sec?.appLockEnabled && isSecurityConfigured(sec));
+      if (!shouldProtect) {
+        lastBackgroundAtRef.current = null;
+        return;
+      }
+      const hiddenAt = lastBackgroundAtRef.current;
+      lastBackgroundAtRef.current = null;
+      if (hiddenAt !== null && Date.now() - hiddenAt >= requireDelayMs) {
+        setCalculatorOpen(false);
+        setProtectedTabUnlocked(false);
+        setPendingTabAuth(null);
+        setIsAppLocked(true);
+      }
+    };
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        markBackground();
+      } else if (document.visibilityState === 'visible') {
+        handleResume(2000);
+      }
+    };
+
+    const onNativePause = () => markBackground();
+    const onNativeResume = () => handleResume(0);
+
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    document.addEventListener('pause', onNativePause);
+    document.addEventListener('resume', onNativeResume);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      document.removeEventListener('pause', onNativePause);
+      document.removeEventListener('resume', onNativeResume);
+    };
+  }, []);
+
+  useEffect(() => {
+    const handleOnline = () => {
+      setBrowserOffline(false);
+      if (!simulatedOffline) {
+        if (stateRef.current.pendingSync > 0) {
+          void executeCloudSync(stateRef.current, true);
+        } else {
+          void syncPendingAttachments(stateRef.current);
+        }
+      }
+    };
+    const handleOffline = () => {
+      setBrowserOffline(true);
+      showToast('Internet lost — Working Offline');
+    };
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, [simulatedOffline, executeCloudSync, syncPendingAttachments, showToast]);
+
+  // Background retry timer for queued local server mutations and pending image attachments
+  useEffect(() => {
+    if (offline) return;
+    const runPendingFlush = async () => {
+      const current = stateRef.current;
+      if (!isLocalServerReachable(current.cloudServerUrl)) return;
+      if (current.pendingSync > 0) {
+        await executeCloudSync(current, false);
+      } else if (current.storeId && current.syncSecret) {
+        await syncPendingAttachments(current);
+      }
+    };
+    void runPendingFlush();
+    const timer = window.setInterval(() => {
+      void runPendingFlush();
+    }, 25000);
+    return () => window.clearInterval(timer);
+  }, [offline, executeCloudSync, syncPendingAttachments]);
+
+  const toggleNetworkSimulation = () => {
+    const nextSimOffline = !simulatedOffline;
+    setSimulatedOffline(nextSimOffline);
+    if (!nextSimOffline && !browserOffline) {
+      if (stateRef.current.pendingSync > 0) {
+        void executeCloudSync(stateRef.current, true);
+      } else {
+        void syncPendingAttachments(stateRef.current);
+        showToast('Online Mode Active');
+      }
+    } else {
+      showToast(
+        nextSimOffline || browserOffline
+          ? 'Offline Mode: Saving locally'
+          : 'Online Mode Active'
+      );
+    }
+  };
+
+  /* ---------------- POS HANDLERS ---------------- */
+  const handleProductTap = (product: Product) => {
+    if (product.stock <= 0) {
+      showToast('Out of stock! Update in Stock tab');
+      return;
+    }
+    if (product.type === 'packed') {
+      const existing = cart.find((c) => c.productId === product.id);
+      if (existing) {
+        if (existing.qty + 1 > product.stock) {
+          showToast('Not enough stock available');
+          return;
+        }
+        setCart((prev) =>
+          prev.map((c) =>
+            c.productId === product.id
+              ? {
+                  ...c,
+                  qty: c.qty + 1,
+                  qtyLabel: `${c.qty + 1} pc`,
+                  total: (c.qty + 1) * product.price,
+                }
+              : c
+          )
+        );
+      } else {
+        setCart((prev) => [
+          ...prev,
+          {
+            cartId: `ci_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+            productId: product.id,
+            name: product.name,
+            type: 'packed',
+            rate: product.price,
+            costPrice: product.costPrice,
+            qty: 1,
+            qtyLabel: '1 pc',
+            total: product.price,
+          },
+        ]);
+      }
+      showToast(`Added ${product.name}`);
+    } else {
+      setLooseProduct(product);
+    }
+  };
+
+  const handleAddLooseItem = (qtyKg: number, totalRs: number) => {
+    if (!looseProduct) return;
+    setCart((prev) => [
+      ...prev,
+      {
+        cartId: `ci_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        productId: looseProduct.id,
+        name: looseProduct.name,
+        type: 'loose',
+        rate: looseProduct.price,
+        costPrice: looseProduct.costPrice,
+        qty: qtyKg,
+        qtyLabel: formatWeight(qtyKg),
+        total: totalRs,
+      },
+    ]);
+    showToast(`Added ${formatWeight(qtyKg)} ${looseProduct.name}`);
+    setLooseProduct(null);
+  };
+
+  const handleAdjustPackedQty = (cartId: string, delta: number) => {
+    const item = cart.find((c) => c.cartId === cartId);
+    if (!item) return;
+    const product = state.products.find((p) => p.id === item.productId);
+    const nextQty = item.qty + delta;
+    if (nextQty <= 0) {
+      setCart((prev) => prev.filter((c) => c.cartId !== cartId));
+      return;
+    }
+    if (product && nextQty > product.stock) {
+      showToast(`Only ${product.stock} pcs in stock`);
+      return;
+    }
+    setCart((prev) =>
+      prev.map((c) =>
+        c.cartId === cartId
+          ? {
+              ...c,
+              qty: nextQty,
+              qtyLabel: `${nextQty} pc`,
+              total: nextQty * c.rate,
+            }
+          : c
+      )
+    );
+  };
+
+  const handleRemoveCartItem = (cartId: string) => {
+    setCart((prev) => {
+      const next = prev.filter((c) => c.cartId !== cartId);
+      if (next.length === 0) setMobileCartOpen(false);
+      return next;
+    });
+  };
+
+  const handlePaymentModeChange = (mode: PaymentMode) => {
+    setPaymentMode(mode);
+    if (mode === 'Udhar') {
+      if (!selectedCustomerId && stateRef.current.customers[0]?.id) {
+        setSelectedCustomerId(stateRef.current.customers[0].id);
+      }
+    } else {
+      setPartialPaidInput('');
+    }
+  };
+
+  const handleFinalizeBill = async () => {
+    if (cart.length === 0 || isSubmittingBillRef.current) return;
+    isSubmittingBillRef.current = true;
+    setIsSubmittingBill(true);
+    try {
+      const currentState = stateRef.current;
+      const activeCustId =
+        paymentMode === 'Udhar'
+          ? selectedCustomerId || currentState.customers[0]?.id || ''
+          : selectedCustomerId || '';
+
+      if (paymentMode === 'Udhar' && !activeCustId) {
+        showToast('Please add or select a customer for Udhar');
+        return;
+      }
+
+      // Aggregate requested quantity per product across ALL cart lines to prevent overselling
+      const requestedByProduct = new Map<string, number>();
+      for (const item of cart) {
+        const currentReq = requestedByProduct.get(item.productId) || 0;
+        requestedByProduct.set(
+          item.productId,
+          item.type === 'loose'
+            ? roundWeightKg(currentReq + item.qty)
+            : Math.round(currentReq + item.qty)
+        );
+      }
+
+      for (const [productId, reqQty] of requestedByProduct.entries()) {
+        const prod = currentState.products.find((p) => p.id === productId);
+        if (!prod) {
+          showToast('One of the items in your bill is no longer in inventory');
+          return;
+        }
+        const avail = prod.type === 'loose' ? roundWeightKg(prod.stock) : Math.round(prod.stock);
+        if (reqQty > avail) {
+          showToast(
+            `Not enough "${prod.name}" in stock (Available: ${
+              prod.type === 'loose' ? formatWeight(avail) : `${avail} pcs`
+            })`
+          );
+          return;
+        }
+      }
+
+      const total = roundCurrency(cart.reduce((sum, item) => sum + roundCurrency(item.total), 0));
+      if (!Number.isFinite(total) || total <= 0) {
+        showToast('Bill total must be greater than Rs. 0');
+        return;
+      }
+
+      let paidAmount = total;
+      if (paymentMode === 'Udhar') {
+        const rawPartial = partialPaidInput.trim() === '' ? 0 : Number(partialPaidInput);
+        if (!Number.isFinite(rawPartial) || rawPartial < 0) {
+          showToast('Enter a valid non-negative partial cash amount');
+          return;
+        }
+        paidAmount = roundCurrency(rawPartial);
+        if (paidAmount > total) {
+          showToast(`Partial payment cannot exceed Rs. ${total.toLocaleString()}`);
+          return;
+        }
+      }
+
+      const nowIso = new Date().toISOString();
+      const existingBillIds = new Set(currentState.bills.map((b) => b.id));
+      let maxBillNum = 1000;
+      for (const b of currentState.bills) {
+        const match = /^B-(\d+)$/.exec(b.id);
+        if (match) {
+          const num = parseInt(match[1], 10);
+          if (num > maxBillNum) maxBillNum = num;
+        }
+      }
+      let candidateNum = Math.max(maxBillNum + 1, 1001 + currentState.bills.length);
+      while (existingBillIds.has(`B-${candidateNum}`)) {
+        candidateNum += 1;
+      }
+      const billId = `B-${candidateNum}`;
+
+      const workingLots = reconcileOpeningStockLots(
+        currentState.products,
+        currentState.stockLots,
+        nowIso
+      );
+      const productByIdLookup = new Map(currentState.products.map((p) => [p.id, p]));
+
+      const nextProducts = currentState.products.map((p) => {
+        const deducted = requestedByProduct.get(p.id) || 0;
+        if (deducted === 0) return p;
+        const remaining =
+          p.type === 'loose'
+            ? Math.max(0, roundWeightKg(p.stock - deducted))
+            : Math.max(0, Math.round(p.stock - deducted));
+        return {
+          ...p,
+          stock: remaining,
+        };
+      });
+
+      const billItems: BillItem[] = cart.map((c) => {
+        const cleanTotal = roundCurrency(c.total);
+        const cleanQty = c.type === 'loose' ? roundWeightKg(c.qty) : c.qty;
+        const matchedProd = productByIdLookup.get(c.productId);
+        let unitCostSnapshot = c.costPrice;
+        let itemProfit = Math.round(cleanTotal - c.costPrice * cleanQty);
+        let lotAllocations: BillItem['lotAllocations'] = undefined;
+
+        if (matchedProd) {
+          const fifo = allocateFifoCostForLine({
+            workingLots,
+            product: matchedProd,
+            qty: cleanQty,
+            lineTotal: cleanTotal,
+          });
+          unitCostSnapshot = fifo.weightedUnitCost;
+          itemProfit = fifo.profit;
+          if (fifo.allocations.length > 0) {
+            lotAllocations = fifo.allocations;
+          }
+        }
+
+        return {
+          productId: c.productId,
+          name: c.name,
+          type: c.type,
+          qty: cleanQty,
+          qtyLabel: c.qtyLabel,
+          rate: c.rate,
+          costPrice: unitCostSnapshot,
+          total: cleanTotal,
+          profit: itemProfit,
+          ...(lotAllocations ? { lotAllocations } : {}),
+        };
+      });
+
+      const targetCustomer = activeCustId
+        ? currentState.customers.find((c) => c.id === activeCustId) || null
+        : null;
+
+      const customerName = targetCustomer ? targetCustomer.name : 'Walk-in Customer';
+      const billCustId = targetCustomer ? targetCustomer.id : null;
+
+      const newBill: Bill = {
+        id: billId,
+        date: nowIso,
+        paymentMode,
+        customerName,
+        customerId: billCustId,
+        total,
+        paidAmount,
+        totalProfit: billItems.reduce((sum, it) => sum + (it.profit || 0), 0),
+        status: 'completed',
+        items: billItems,
+      };
+
+      let nextCustomers = currentState.customers;
+      let createdAttachment: LedgerAttachment | null = null;
+
+      if (targetCustomer) {
+        const billEntryId = `l_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+        const attachmentId = `att_${billEntryId}`;
+
+        const billLedgerEntry: LedgerEntry = {
+          id: billEntryId,
+          type: 'bill',
+          date: nowIso,
+          amount: total,
+          billId,
+          entrySource: 'pos_bill',
+          attachmentId,
+          attachmentType: 'AUTO_RECEIPT',
+          items: cart.map((ci) => ({
+            name: ci.name,
+            qtyLabel: ci.qtyLabel,
+            total: roundCurrency(ci.total),
+          })),
+        };
+
+        const addedEntries: LedgerEntry[] = [];
+        if (paidAmount > 0) {
+          addedEntries.push({
+            id: `p_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+            type: 'payment',
+            date: nowIso,
+            amount: paidAmount,
+            billId,
+            entrySource: 'payment',
+            note:
+              paymentMode === 'Udhar'
+                ? `Cash paid with Bill #${billId}`
+                : `${paymentMode} paid · Bill #${billId}`,
+          });
+        }
+        addedEntries.push(billLedgerEntry);
+
+        const nextLedger = [...addedEntries, ...targetCustomer.ledger];
+        const acc = computeCustomerAccounting({ ledger: nextLedger });
+        const updatedTargetSnapshot: Customer = {
+          ...targetCustomer,
+          balance: acc.netBalance,
+          ledger: nextLedger,
+        };
+
+        // Generate unified digital receipt and permanently attach it to this transaction
+        try {
+          const receiptArtifact = generateReceiptCanvasData({
+            shopName: currentState.shopName || '',
+            bill: newBill,
+            customer: updatedTargetSnapshot,
+          });
+          createdAttachment = {
+            id: attachmentId,
+            customerId: targetCustomer.id,
+            transactionId: billEntryId,
+            billId,
+            type: 'AUTO_RECEIPT',
+            mimeType: receiptArtifact.mimeType,
+            dataUrl: receiptArtifact.dataUrl,
+            width: receiptArtifact.width,
+            height: receiptArtifact.height,
+            createdAt: nowIso,
+            syncStatus: 'pending',
+          };
+        } catch {
+          // Receipt modal will still generate on demand if canvas allocation fails
+        }
+
+        nextCustomers = currentState.customers.map((c) =>
+          c.id === targetCustomer.id ? updatedTargetSnapshot : c
+        );
+      }
+
+      if (createdAttachment) {
+        const att = createdAttachment;
+        setAttachmentMap((prev) => (prev[att.id] ? prev : { ...prev, [att.id]: att }));
+        await saveAttachmentNonOverwriting(att);
+      }
+
+      const nextBills = [newBill, ...currentState.bills];
+      const ensuredPeriods = ensureProfitPeriods(
+        currentState.profitPeriods,
+        nextBills,
+        currentState.activeProfitPeriodId
+      );
+
+      const nextState: KiranaAppState = {
+        ...currentState,
+        products: nextProducts,
+        stockLots: workingLots,
+        profitPeriods: ensuredPeriods.profitPeriods,
+        activeProfitPeriodId: ensuredPeriods.activeProfitPeriodId,
+        customers: nextCustomers,
+        bills: nextBills,
+      };
+
+      persistState(nextState, true);
+      setCart([]);
+      setPartialPaidInput('');
+      setMobileCartOpen(false);
+      setActiveReceipt(newBill);
+      showToast(offline ? 'Bill saved locally (Offline)' : 'Bill saved & syncing!');
+    } finally {
+      window.setTimeout(() => {
+        isSubmittingBillRef.current = false;
+        setIsSubmittingBill(false);
+      }, 250);
+    }
+  };
+
+  /* ---------------- KHATA & STOCK HANDLERS ---------------- */
+  const handleSaveNewCustomer = (name: string, phone: string) => {
+    const cleanPrefix = (name.replace(/[^a-zA-Z]/g, '').slice(0, 3) || 'CUS').toUpperCase();
+    const newCustomer: Customer = {
+      id: `c_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      name,
+      phone,
+      balance: 0,
+      portalCode: `${cleanPrefix}-${Math.floor(1000 + Math.random() * 9000)}`,
+      ledger: [],
+    };
+    const nextState: KiranaAppState = {
+      ...state,
+      customers: [newCustomer, ...state.customers],
+    };
+    persistState(nextState, true);
+    setSelectedCustomerId(newCustomer.id);
+    setNewCustomerContext('none');
+    showToast('Customer added');
+  };
+
+  const handleUpdateCustomer = (customerId: string, name: string, phone: string) => {
+    const nextCustomers = state.customers.map((c) =>
+      c.id === customerId ? { ...c, name, phone } : c
+    );
+    const nextBills = state.bills.map((b) =>
+      b.customerId === customerId ? { ...b, customerName: name } : b
+    );
+    persistState({ ...state, customers: nextCustomers, bills: nextBills }, true);
+    showToast('Customer details updated');
+  };
+
+  const handleReceivePayment = (customerId: string, amount: number, note: string) => {
+    const cleanAmt = roundCurrency(amount);
+    if (!Number.isFinite(amount) || cleanAmt <= 0) {
+      showToast('Enter a valid positive payment amount');
+      return;
+    }
+    const nextCustomers = stateRef.current.customers.map((c) => {
+      if (c.id !== customerId) return c;
+      const nextLedger = [
+        {
+          id: `p_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          type: 'payment' as const,
+          date: new Date().toISOString(),
+          amount: cleanAmt,
+          note,
+        },
+        ...c.ledger,
+      ];
+      const acc = computeCustomerAccounting({ ledger: nextLedger });
+      return {
+        ...c,
+        balance: acc.netBalance,
+        ledger: nextLedger,
+      };
+    });
+    persistState({ ...stateRef.current, customers: nextCustomers }, true);
+    showToast(`Payment Rs. ${cleanAmt.toLocaleString()} recorded`);
+  };
+
+  const handleSaveManualUdhar = async (
+    customerId: string,
+    amount: number,
+    image: CompressedUploadResult
+  ) => {
+    const cleanAmt = roundCurrency(amount);
+    if (!Number.isFinite(amount) || cleanAmt <= 0 || !image?.dataUrl) {
+      showToast('Valid handwritten bill image and positive amount are required');
+      return;
+    }
+
+    const nowIso = new Date().toISOString();
+    const entryId = `mu_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const attachmentId = `att_${entryId}`;
+
+    const manualAttachment: LedgerAttachment = {
+      id: attachmentId,
+      customerId,
+      transactionId: entryId,
+      type: 'MANUAL_UDHAR_BILL',
+      mimeType: image.mimeType,
+      dataUrl: image.dataUrl,
+      width: image.width,
+      height: image.height,
+      createdAt: nowIso,
+      syncStatus: 'pending',
+    };
+
+    await saveAttachmentNonOverwriting(manualAttachment);
+    setAttachmentMap((prev) =>
+      prev[manualAttachment.id] ? prev : { ...prev, [manualAttachment.id]: manualAttachment }
+    );
+
+    const nextCustomers = stateRef.current.customers.map((c) => {
+      if (c.id !== customerId) return c;
+      const manualEntry: LedgerEntry = {
+        id: entryId,
+        type: 'bill',
+        date: nowIso,
+        amount: cleanAmt,
+        note: 'Manual handwritten Udhar bill',
+        entrySource: 'manual_udhar',
+        attachmentId,
+        attachmentType: 'MANUAL_UDHAR_BILL',
+      };
+      const nextLedger = [manualEntry, ...c.ledger];
+      const acc = computeCustomerAccounting({ ledger: nextLedger });
+      return {
+        ...c,
+        balance: acc.netBalance,
+        ledger: nextLedger,
+      };
+    });
+
+    persistState({ ...stateRef.current, customers: nextCustomers }, true);
+    showToast(`Manual Udhar bill Rs. ${cleanAmt.toLocaleString()} saved`);
+  };
+
+  const handleOpenAttachmentPreview = async (params: {
+    attachmentId: string;
+    title: string;
+    subtitle?: string;
+    amountLabel?: string;
+  }) => {
+    const { attachmentId, title, subtitle, amountLabel } = params;
+    let found: LedgerAttachment | null =
+      attachmentMap[attachmentId] || (await getAttachmentById(attachmentId));
+
+    if (!found && !offline) {
+      try {
+        found = await fetchAttachmentFromCloud(stateRef.current, attachmentId);
+        if (found) {
+          await saveAttachmentNonOverwriting(found);
+          setAttachmentMap((prev) => ({ ...prev, [found!.id]: found! }));
+        }
+      } catch {
+        found = null;
+      }
+    }
+
+    if (!found) {
+      showToast('Attached bill image not available locally yet');
+      return;
+    }
+
+    setPreviewAttachmentState({
+      attachment: found,
+      title,
+      subtitle,
+      amountLabel,
+    });
+  };
+
+  const consumeValidProof = (
+    action: 'clear-khata' | 'delete-customer' | 'clear-all-data' | 'delete-account',
+    customerId: string,
+    nonce: string
+  ): boolean => {
+    const proof = authProofRef.current;
+    if (!proof) return false;
+    const isFresh = Date.now() - proof.issuedAt <= 5 * 60 * 1000;
+    const matches =
+      proof.nonce === nonce &&
+      proof.action === action &&
+      proof.customerId === customerId &&
+      isFresh &&
+      isSecurityConfigured(stateRef.current.security);
+    if (matches) {
+      authProofRef.current = null;
+      return true;
+    }
+    return false;
+  };
+
+  const executeAuthorizedDeleteCustomer = async (customerId: string, nonce: string) => {
+    if (!consumeValidProof('delete-customer', customerId, nonce)) {
+      showToast('Security verification required before deleting customer');
+      return;
+    }
+    const current = stateRef.current;
+    if (!offline && current.storeId && current.syncSecret) {
+      try {
+        await deleteCustomerRemote(current, customerId);
+      } catch {
+        // still proceed locally and mark pending sync
+      }
+    }
+    void deleteAttachmentsForCustomer(customerId);
+    setAttachmentMap((prev) => {
+      const next: Record<string, LedgerAttachment> = {};
+      for (const [k, v] of Object.entries(prev)) {
+        if (v.customerId !== customerId) next[k] = v;
+      }
+      return next;
+    });
+    const nextCustomers = stateRef.current.customers.filter((c) => c.id !== customerId);
+    if (selectedCustomerId === customerId) {
+      setSelectedCustomerId('');
+    }
+    persistState({ ...stateRef.current, customers: nextCustomers }, true);
+    showToast('Customer deleted');
+  };
+
+  const executeAuthorizedClearKhata = async (customerId: string, nonce: string) => {
+    if (!consumeValidProof('clear-khata', customerId, nonce)) {
+      showToast('Security verification required before clearing Khata');
+      return;
+    }
+    const current = stateRef.current;
+    if (!offline && current.storeId && current.syncSecret) {
+      try {
+        await clearCustomerKhataRemote(current, customerId);
+      } catch {
+        // fall back to sync queue
+      }
+    }
+    void deleteAttachmentsForCustomer(customerId);
+    setAttachmentMap((prev) => {
+      const next: Record<string, LedgerAttachment> = {};
+      for (const [k, v] of Object.entries(prev)) {
+        if (v.customerId !== customerId) next[k] = v;
+      }
+      return next;
+    });
+    const nextCustomers = stateRef.current.customers.map((c) =>
+      c.id === customerId
+        ? {
+            ...c,
+            balance: 0,
+            ledger: [],
+          }
+        : c
+    );
+    persistState({ ...stateRef.current, customers: nextCustomers }, true);
+    showToast('Customer Khata cleared to Rs. 0');
+  };
+
+  const executeAuthorizedClearAllData = (nonce: string) => {
+    if (!consumeValidProof('clear-all-data', '__STORE__', nonce)) {
+      showToast('Security verification required before erasing store data');
+      return;
+    }
+    localStorage.removeItem(STORAGE_KEY);
+    localStorage.removeItem(LEGACY_STORAGE_KEY);
+    void clearAllAttachmentsStorage();
+    setAttachmentMap({});
+    const fresh = createEmptyStoreState();
+    saveToLocal(fresh);
+    setCart([]);
+    setPartialPaidInput('');
+    setSelectedCustomerId('');
+    setProtectedTabUnlocked(false);
+    setPendingTabAuth(null);
+    setActiveTab('pos');
+    setIsAppLocked(false);
+    showToast('All store data erased');
+  };
+
+  const handleRequestClearKhata = (customer: Customer) => {
+    authProofRef.current = null;
+    setProtectedWorkflow({ action: 'clear-khata', customer, step: 'confirm' });
+  };
+
+  const handleRequestDeleteCustomer = (customer: Customer) => {
+    authProofRef.current = null;
+    setProtectedWorkflow({ action: 'delete-customer', customer, step: 'confirm' });
+  };
+
+  const handleRequestClearAllData = () => {
+    authProofRef.current = null;
+    setProtectedWorkflow({ action: 'clear-all-data', step: 'confirm' });
+  };
+
+  const handleEnsureCustomerShareLink = useCallback(
+    async (customerId: string, regenerate = false): Promise<string | null> => {
+      const baseState = stateRef.current;
+      if (offline || !isLocalServerReachable(baseState.cloudServerUrl)) return null;
+      try {
+        let current = baseState;
+        if (!current.storeId || !current.syncSecret || current.pendingSync > 0) {
+          current = await executeCloudSync(current, false);
+        }
+        const result = await requestCustomerShareLink(current, customerId, regenerate);
+        const latest = stateRef.current;
+        const nextCustomers = latest.customers.map((c) =>
+          c.id === customerId
+            ? { ...c, shareToken: result.token, shareUrl: result.shareUrl }
+            : c
+        );
+        saveToLocal({ ...latest, customers: nextCustomers });
+        return result.shareUrl;
+      } catch {
+        return null;
+      }
+    },
+    [offline, executeCloudSync, saveToLocal]
+  );
+
+  const handleRevokeCustomerShareLink = useCallback(
+    async (customerId: string) => {
+      const current = stateRef.current;
+      if (offline) {
+        showToast('Connect to internet to revoke active cloud link');
+        return;
+      }
+      try {
+        await revokeCustomerShareLink(current, customerId);
+        const nextCustomers = stateRef.current.customers.map((c) =>
+          c.id === customerId ? { ...c, shareToken: null, shareUrl: null } : c
+        );
+        saveToLocal({ ...stateRef.current, customers: nextCustomers });
+        showToast('Personal ledger link revoked');
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : 'Failed to revoke link');
+      }
+    },
+    [offline, saveToLocal, showToast]
+  );
+
+  const handleSaveProduct = (
+    productData: Omit<Product, 'id'>,
+    existingId?: string,
+    newShipment?: NewShipmentInput | null
+  ) => {
+    const current = stateRef.current;
+    const baseLots = reconcileOpeningStockLots(current.products, current.stockLots);
+    const previousProduct = existingId
+      ? current.products.find((p) => p.id === existingId) || null
+      : null;
+
+    const savedProduct: Product = existingId
+      ? { id: existingId, ...productData }
+      : { id: `p_${Date.now()}`, ...productData };
+
+    const nextProducts = existingId
+      ? current.products.map((p) => (p.id === existingId ? savedProduct : p))
+      : [savedProduct, ...current.products];
+
+    const nextLots = applyProductSaveToLots({
+      savedProduct,
+      previousProduct,
+      existingLots: baseLots,
+      newShipment,
+      activeProfitPeriodId: current.activeProfitPeriodId,
+    });
+
+    persistState({ ...current, products: nextProducts, stockLots: nextLots }, true);
+    showToast(
+      newShipment && newShipment.qty > 0
+        ? 'New stock shipment & FIFO cost batch saved'
+        : 'Inventory updated'
+    );
+  };
+
+  const handleDeleteProduct = (productId: string) => {
+    const current = stateRef.current;
+    const nextProducts = current.products.filter((p) => p.id !== productId);
+    const nextDeletedIds = Array.from(new Set([...(current.deletedProductIds || []), productId]));
+    const nextLots = (current.stockLots || []).filter((l) => l.productId !== productId);
+    setCart((prev) => prev.filter((c) => c.productId !== productId));
+    if (!offline && current.storeId && current.syncSecret) {
+      void deleteProductRemote(current, productId);
+    }
+    persistState(
+      {
+        ...current,
+        products: nextProducts,
+        deletedProductIds: nextDeletedIds,
+        stockLots: nextLots,
+      },
+      true
+    );
+    showToast('Product deleted');
+  };
+
+  const handleStartNewProfitPeriod = (
+    startDateStr: string,
+    periodName?: string
+  ): { ok: boolean; error?: string } => {
+    const current = stateRef.current;
+    const res = startNewProfitPeriod({
+      periods: current.profitPeriods || [],
+      activeProfitPeriodId: current.activeProfitPeriodId,
+      bills: current.bills,
+      products: current.products,
+      startDateStr,
+      periodName,
+    });
+    if (!res.ok) {
+      return { ok: false, error: res.error };
+    }
+    persistState(
+      {
+        ...current,
+        profitPeriods: res.profitPeriods,
+        activeProfitPeriodId: res.activeProfitPeriodId,
+      },
+      true
+    );
+    return { ok: true };
+  };
+
+  const handleUpdateShopName = (name: string) => {
+    persistState({ ...state, shopName: name }, true);
+    showToast(name ? `Shop name set to "${name}"` : 'Using default KhataPOS name');
+  };
+
+  const handleUpdateSharingPreference = (pref: SharingPreference) => {
+    persistState({ ...state, sharingPreference: pref }, true);
+    showToast(
+      pref === 'sms'
+        ? 'Customer sharing set to SMS'
+        : 'Customer sharing set to WhatsApp'
+    );
+  };
+
+  const handleUpdateCustomShareTemplate = (template: string) => {
+    persistState({ ...state, customShareTemplate: template }, true);
+    showToast(template ? 'Custom message template saved' : 'Default message template restored');
+  };
+
+  const handleUpdateLanguage = (language: AppLanguage) => {
+    persistState({ ...stateRef.current, language }, false);
+    showToast(language === 'ur' ? 'English + Urdu labels active' : 'English labels active');
+  };
+
+  const handleUpdateAppearanceDensity = (appearanceDensity: AppDensity) => {
+    persistState({ ...stateRef.current, appearanceDensity }, false);
+    showToast(appearanceDensity === 'compact' ? 'Compact display active' : 'Comfortable display active');
+  };
+
+  const handleUpdateShowPopupCalculator = (showPopupCalculator: boolean) => {
+    if (!showPopupCalculator) setCalculatorOpen(false);
+    persistState({ ...stateRef.current, showPopupCalculator }, false);
+    showToast(showPopupCalculator ? 'Popup Calculator shown in header' : 'Popup Calculator hidden');
+  };
+
+  const handleUpdatePosSortMode = (posSortMode: PosSortMode) => {
+    persistState({ ...stateRef.current, posSortMode }, true);
+  };
+
+  const handleUpdateSecurity = (nextSecurity: SecuritySettings) => {
+    const current = stateRef.current;
+    const wasConfigured = isSecurityConfigured(current.security);
+    const nextConfigured = isSecurityConfigured(nextSecurity);
+    if (!wasConfigured && nextConfigured && (activeTab === 'stock' || activeTab === 'settings')) {
+      setProtectedTabUnlocked(true);
+    } else if (wasConfigured && !nextConfigured) {
+      setProtectedTabUnlocked(false);
+    }
+    const updated: KiranaAppState = {
+      ...current,
+      security: nextSecurity,
+    };
+    saveToLocal(updated);
+  };
+
+  const handleDownloadBackup = () => {
+    const { security: _omitSec, syncSecret: _omitSecret, ...safeExport } = stateRef.current;
+    const blob = new Blob([JSON.stringify(safeExport, null, 2)], {
+      type: 'application/json',
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `khatapos-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast('Backup JSON downloaded');
+  };
+
+  const handleRestoreBackup = (parsed: KiranaAppState) => {
+    const current = stateRef.current;
+    const normalized = normalizeKiranaState(parsed, false);
+    const merged: KiranaAppState = {
+      ...normalized,
+      storeId: current.storeId,
+      syncSecret: current.syncSecret,
+      cloudServerUrl: normalized.cloudServerUrl || current.cloudServerUrl || '',
+      security: current.security,
+    };
+    setCart([]);
+    setSelectedCustomerId(merged.customers[0]?.id || '');
+    persistState(merged, true);
+    showToast(`Backup restored (${merged.products.length} items, ${merged.customers.length} customers)`);
+  };
+
+  /* ---------------- FILTERED & SORTED POS PRODUCTS ---------------- */
+  const posSortMode: PosSortMode =
+    state.posSortMode === 'alphabetical' ? 'alphabetical' : 'best_selling';
+  const sortedProducts = sortPosProducts(state.products, state.bills, posSortMode);
+  const filteredProducts = sortedProducts.filter((p) => {
+    const matchFilter = posFilter === 'all' || p.type === posFilter;
+    const matchSearch = p.name.toLowerCase().includes(posSearch.toLowerCase());
+    return matchFilter && matchSearch;
+  });
+
+  const cartTotal = cart.reduce((sum, item) => sum + item.total, 0);
+  const receiptCustomer = activeReceipt?.customerId
+    ? state.customers.find((c) => c.id === activeReceipt.customerId) || null
+    : null;
+
+  const navItems: { id: TabId; label: string; icon: React.ReactNode }[] = [
+    { id: 'pos', label: 'Billing', icon: <ShoppingBag className="w-5 h-5" /> },
+    { id: 'khata', label: 'Khata', icon: <Users className="w-5 h-5" /> },
+    { id: 'stock', label: 'Stock', icon: <Package className="w-5 h-5" /> },
+    { id: 'dashboard', label: 'Records', icon: <BarChart3 className="w-5 h-5" /> },
+    { id: 'settings', label: 'Settings', icon: <Settings className="w-5 h-5" /> },
+  ];
+
+  const shopName = state.shopName || '';
+  const displayBrand = shopName.trim() || 'KhataPOS';
+  const language: AppLanguage = state.language === 'ur' ? 'ur' : 'en';
+  const appearanceDensity: AppDensity =
+    state.appearanceDensity === 'compact' ? 'compact' : 'comfortable';
+  const showPopupCalculator = state.showPopupCalculator !== false;
+  const isCompact = appearanceDensity === 'compact';
+
+  const stockAccess = resolveProtectedTabAccess({
+    targetTab: 'stock',
+    security: state.security,
+    sessionUnlocked: protectedTabUnlocked,
+    appLocked: isAppLocked,
+  });
+  const settingsAccess = resolveProtectedTabAccess({
+    targetTab: 'settings',
+    security: state.security,
+    sessionUnlocked: protectedTabUnlocked,
+    appLocked: isAppLocked,
+  });
+
+  const handleSelectNavTab = (tab: TabId, targetSubScreen?: SettingsSubScreen) => {
+    const access = resolveProtectedTabAccess({
+      targetTab: tab,
+      security: stateRef.current.security,
+      sessionUnlocked: protectedTabUnlocked,
+      appLocked: isAppLocked,
+    });
+    if (access.requiresAuth) {
+      setPendingTabAuth({
+        tab,
+        subScreen: tab === 'settings' ? targetSubScreen || 'menu' : undefined,
+      });
+      return;
+    }
+    setActiveTab(tab);
+    if (tab === 'settings') {
+      setSettingsSubScreen(targetSubScreen || 'menu');
+    }
+  };
+
+  return (
+    <div className="min-h-dvh bg-[#f4f5f7] text-slate-900 flex flex-col">
+      <AnimatePresence>
+        {showSplash && (
+          <SplashLogo shopName={shopName} onFinish={() => setShowSplash(false)} />
+        )}
+      </AnimatePresence>
+
+      {/* Sticky Top Bar (3-zone on desktop, compact 2-zone on mobile) */}
+      <header className="sticky top-0 z-30 h-14 bg-white/95 backdrop-blur-md border-b border-slate-200 no-print">
+        <div className="max-w-7xl mx-auto h-full px-3 sm:px-6 flex items-center justify-between gap-2 sm:gap-6">
+          <button
+            type="button"
+            onClick={() => handleSelectNavTab('pos')}
+            className="flex items-center gap-2 sm:gap-2.5 text-base sm:text-lg font-extrabold tracking-tight text-slate-900 whitespace-nowrap shrink-0 text-left min-w-0"
+          >
+            <BrandMark className="w-8 h-8 shrink-0" />
+            <span className="truncate max-w-[130px] sm:max-w-[240px]">{displayBrand}</span>
+          </button>
+
+          <nav className="hidden md:flex items-center gap-6" aria-label="Primary navigation">
+            {navItems.map((item) => {
+              const active = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => handleSelectNavTab(item.id)}
+                  className={`relative py-2 text-sm font-semibold whitespace-nowrap shrink-0 transition-colors ${
+                    active ? 'text-emerald-700' : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {item.label}
+                  {active && (
+                    <span className="absolute inset-x-0 -bottom-[11px] h-0.5 bg-emerald-600 rounded-full" />
+                  )}
+                </button>
+              );
+            })}
+          </nav>
+
+          <div className="flex items-center gap-2 shrink-0">
+            {showPopupCalculator && (
+              <button
+                type="button"
+                onClick={() => setCalculatorOpen((prev) => !prev)}
+                aria-label="Open Quick Calculator"
+                title="Quick Calculator"
+                className={`min-h-[36px] min-w-[36px] px-2.5 rounded-xl border flex items-center justify-center transition-colors shrink-0 ${
+                  calculatorOpen
+                    ? 'bg-emerald-600 text-white border-emerald-600'
+                    : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
+                }`}
+              >
+                <Calculator className="w-4 h-4" />
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={toggleNetworkSimulation}
+              title="Tap to simulate Offline / Online mode"
+              className={`min-h-[36px] px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-semibold border flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
+                isSyncing
+                  ? 'bg-blue-50 text-blue-700 border-blue-200'
+                  : offline
+                    ? 'bg-amber-50 text-amber-800 border-amber-200'
+                    : 'bg-emerald-50 text-emerald-800 border-emerald-200'
+              }`}
+            >
+              {isSyncing ? (
+                <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+              ) : offline ? (
+                <WifiOff className="w-3.5 h-3.5" />
+              ) : (
+                <Wifi className="w-3.5 h-3.5" />
+              )}
+              <span className="tabular-nums">
+                {isSyncing
+                  ? 'Syncing...'
+                  : offline
+                    ? state.pendingSync > 0
+                      ? `Offline · ${state.pendingSync} Pending`
+                      : 'Offline · Local'
+                    : state.pendingSync > 0
+                      ? `Online · ${state.pendingSync} Pending`
+                      : 'Online · Synced'}
+              </span>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {/* Toast Notification */}
+      {toastMsg && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed top-16 left-1/2 -translate-x-1/2 z-50 bg-slate-900 text-white text-xs font-semibold px-4 py-2 rounded-full shadow-lg whitespace-nowrap no-print"
+        >
+          {toastMsg}
+        </div>
+      )}
+
+      {/* Main Content */}
+      <main
+        className={`flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 py-4 sm:py-6 no-print ${
+          activeTab === 'pos' && cart.length > 0 ? 'pb-36 md:pb-8' : 'pb-24 md:pb-8'
+        }`}
+      >
+        {activeTab === 'pos' && (
+          <div className="lg:grid lg:grid-cols-12 lg:gap-6 lg:items-start">
+            {/* Product Catalog Column */}
+            <div className="lg:col-span-8 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+                <div className="relative flex-1">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={posSearch}
+                    onChange={(e) => setPosSearch(e.target.value)}
+                    placeholder="Search items (Chini, Atta, Oil...)"
+                    className="w-full min-h-[44px] pl-10 pr-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                  />
+                </div>
+
+                <div className="flex items-center gap-1 p-1 bg-slate-200/70 rounded-xl shrink-0">
+                  {(
+                    [
+                      { id: 'all', label: `All (${state.products.length})` },
+                      { id: 'loose', label: 'Loose / Khula' },
+                      { id: 'packed', label: 'Packed' },
+                    ] as { id: 'all' | 'loose' | 'packed'; label: string }[]
+                  ).map((tab) => (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setPosFilter(tab.id)}
+                      className={`min-h-[36px] px-3 py-1.5 text-xs font-semibold rounded-lg transition-all whitespace-nowrap ${
+                        posFilter === tab.id
+                          ? 'bg-white text-slate-900 shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {state.products.length > 0 && (
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="inline-flex items-center gap-1 p-1 bg-white border border-slate-200 rounded-xl">
+                    <span className="px-2 text-[11px] font-semibold text-slate-500 flex items-center gap-1">
+                      <ArrowUpDown className="w-3 h-3" />
+                      <span>Sort:</span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => handleUpdatePosSortMode('best_selling')}
+                      aria-pressed={posSortMode === 'best_selling'}
+                      className={`min-h-[30px] px-2.5 py-1 text-xs font-semibold rounded-lg transition-colors ${
+                        posSortMode === 'best_selling'
+                          ? 'bg-emerald-600 text-white'
+                          : 'text-slate-600 hover:bg-slate-100'
+                      }`}
+                    >
+                      Best Selling
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleUpdatePosSortMode('alphabetical')}
+                      aria-pressed={posSortMode === 'alphabetical'}
+                      className={`min-h-[30px] px-2.5 py-1 text-xs font-semibold rounded-lg transition-colors ${
+                        posSortMode === 'alphabetical'
+                          ? 'bg-emerald-600 text-white'
+                          : 'text-slate-600 hover:bg-slate-100'
+                      }`}
+                    >
+                      A–Z
+                    </button>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setRateListOpen(true)}
+                    className="min-h-[36px] px-3 py-1.5 bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold rounded-xl flex items-center gap-1.5 transition-colors"
+                  >
+                    <FileText className="w-3.5 h-3.5 text-emerald-700" />
+                    <span>Rate List PDF</span>
+                  </button>
+                </div>
+              )}
+
+              {state.products.length === 0 ? (
+                <div className="bg-white border border-slate-200 rounded-2xl p-8 sm:p-10 text-center">
+                  <div className="w-12 h-12 rounded-2xl bg-emerald-50 text-emerald-700 flex items-center justify-center mx-auto mb-3">
+                    <Package className="w-6 h-6" />
+                  </div>
+                  <h3 className="text-base font-bold text-slate-900">Your Store is Ready</h3>
+                  <p className="text-xs text-slate-500 mt-1 max-w-xs mx-auto">
+                    Add your own products in Stock (Per KG or Per Item) to start billing customers immediately.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => handleSelectNavTab('stock')}
+                    className="mt-4 min-h-[44px] px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold rounded-xl inline-flex items-center gap-2 transition-colors"
+                  >
+                    <span>Add Products in Stock</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </button>
+                </div>
+              ) : filteredProducts.length === 0 ? (
+                <div className="bg-white border border-slate-200 rounded-2xl p-10 text-center text-sm text-slate-500">
+                  No items found matching "{posSearch}".
+                </div>
+              ) : (
+                <div className={`grid grid-cols-2 sm:grid-cols-3 ${isCompact ? 'gap-2.5' : 'gap-3'}`}>
+                  {filteredProducts.map((p) => {
+                    const isLoose = p.type === 'loose';
+                    const isLow = p.stock <= p.lowLimit;
+                    const inCartCount = cart
+                      .filter((c) => c.productId === p.id)
+                      .reduce((s, c) => s + (isLoose ? 1 : c.qty), 0);
+
+                    return (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onClick={() => handleProductTap(p)}
+                        className={`text-left bg-white border border-slate-200 hover:border-emerald-400 rounded-2xl flex flex-col justify-between transition-all active:scale-[0.98] ${
+                          isCompact ? 'p-3 gap-2' : 'p-3.5 sm:p-4 gap-3'
+                        }`}
+                      >
+                        <div>
+                          <div className="flex items-center justify-between gap-2 text-[11px] font-semibold mb-1">
+                            <span className={isLoose ? 'text-amber-700' : 'text-indigo-700'}>
+                              {isLoose ? 'Loose / KG' : 'Packed'}
+                            </span>
+                            {inCartCount > 0 && (
+                              <span className="text-emerald-700 tabular-nums">
+                                {isLoose ? `${inCartCount}× in bill` : `${inCartCount} in bill`}
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-sm font-bold text-slate-900 leading-snug">
+                            {p.name}
+                          </div>
+                        </div>
+
+                        <div>
+                          <div className="text-base font-extrabold text-emerald-700 tabular-nums">
+                            Rs. {p.price}
+                            {isLoose ? '/kg' : ''}
+                          </div>
+                          <div
+                            className={`text-[11px] mt-0.5 tabular-nums ${
+                              isLow ? 'text-rose-600 font-semibold' : 'text-slate-500'
+                            }`}
+                          >
+                            Stock: {isLoose ? formatWeight(p.stock) : `${p.stock} pcs`}
+                            {isLow ? ' · Low' : ''}
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* Desktop Docked Live Bill Panel */}
+            <aside className="hidden lg:block lg:col-span-4 lg:sticky lg:top-20">
+              <CartPanel
+                cart={cart}
+                customers={state.customers}
+                paymentMode={paymentMode}
+                selectedCustomerId={selectedCustomerId}
+                partialPaidInput={partialPaidInput}
+                onPaymentModeChange={handlePaymentModeChange}
+                onCustomerChange={setSelectedCustomerId}
+                onPartialPaidChange={setPartialPaidInput}
+                onRemoveItem={handleRemoveCartItem}
+                onAdjustPackedQty={handleAdjustPackedQty}
+                onClearCart={() => {
+                  setCart([]);
+                  setPartialPaidInput('');
+                }}
+                onOpenNewCustomer={() => setNewCustomerContext('cart')}
+                onFinalizeBill={handleFinalizeBill}
+                isSubmittingBill={isSubmittingBill}
+              />
+            </aside>
+          </div>
+        )}
+
+        {activeTab === 'khata' && (
+          <KhataView
+            shopName={shopName}
+            customers={state.customers}
+            sharingPreference={state.sharingPreference || 'whatsapp'}
+            customShareTemplate={state.customShareTemplate || ''}
+            offline={offline}
+            pendingSync={state.pendingSync}
+            portalExternallyReachable={portalExternallyReachable}
+            compact={isCompact}
+            securityConfigured={securityConfigured}
+            attachmentMap={attachmentMap}
+            onOpenNewCustomer={() => setNewCustomerContext('khata')}
+            onReceivePayment={handleReceivePayment}
+            onSaveManualUdhar={handleSaveManualUdhar}
+            onOpenAttachmentPreview={handleOpenAttachmentPreview}
+            onUpdateCustomer={handleUpdateCustomer}
+            onRequestDeleteCustomer={handleRequestDeleteCustomer}
+            onRequestClearKhata={handleRequestClearKhata}
+            onEnsureShareLink={handleEnsureCustomerShareLink}
+            onRevokeShareLink={handleRevokeCustomerShareLink}
+            onNotify={showToast}
+          />
+        )}
+
+        {activeTab === 'stock' &&
+          (stockAccess.requiresAuth ? (
+            <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center space-y-3 max-w-md mx-auto mt-6">
+              <div className="w-12 h-12 rounded-2xl bg-emerald-50 text-emerald-700 flex items-center justify-center mx-auto">
+                <Lock className="w-6 h-6" />
+              </div>
+              <h3 className="text-base font-bold text-slate-900">Stock Section Protected</h3>
+              <p className="text-xs text-slate-500">
+                Verify your owner PIN or Biometric Lock to view and edit inventory, product costs, and stock batches.
+              </p>
+              <div className="flex items-center justify-center gap-2.5 pt-1">
+                <button
+                  type="button"
+                  onClick={() => handleSelectNavTab('pos')}
+                  className="min-h-[42px] px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold rounded-xl"
+                >
+                  Back to Billing
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSelectNavTab('stock')}
+                  className="min-h-[42px] px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl"
+                >
+                  Verify Identity
+                </button>
+              </div>
+            </div>
+          ) : (
+            <StockView
+              products={state.products}
+              stockLots={state.stockLots || []}
+              securityConfigured={securityConfigured}
+              onOpenSecuritySetup={() => handleSelectNavTab('settings', 'security')}
+              onOpenRateList={() => setRateListOpen(true)}
+              onSaveProduct={handleSaveProduct}
+              onDeleteProduct={handleDeleteProduct}
+              onNotify={showToast}
+            />
+          ))}
+
+        {activeTab === 'dashboard' && (
+          <RecordsView
+            bills={state.bills}
+            customers={state.customers}
+            onOpenReceipt={(bill) => setActiveReceipt(bill)}
+            compact={isCompact}
+          />
+        )}
+
+        {activeTab === 'settings' &&
+          (settingsAccess.requiresAuth ? (
+            <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center space-y-3 max-w-md mx-auto mt-6">
+              <div className="w-12 h-12 rounded-2xl bg-emerald-50 text-emerald-700 flex items-center justify-center mx-auto">
+                <Lock className="w-6 h-6" />
+              </div>
+              <h3 className="text-base font-bold text-slate-900">Settings Section Protected</h3>
+              <p className="text-xs text-slate-500">
+                Verify your owner PIN or Biometric Lock to access Profit Analysis, Backups, Security, and Store Settings.
+              </p>
+              <div className="flex items-center justify-center gap-2.5 pt-1">
+                <button
+                  type="button"
+                  onClick={() => handleSelectNavTab('pos')}
+                  className="min-h-[42px] px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold rounded-xl"
+                >
+                  Back to Billing
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSelectNavTab('settings')}
+                  className="min-h-[42px] px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl"
+                >
+                  Verify Identity
+                </button>
+              </div>
+            </div>
+          ) : (
+            <SettingsView
+              subScreen={settingsSubScreen}
+              onSubScreenChange={setSettingsSubScreen}
+              shopName={shopName}
+              sharingPreference={state.sharingPreference || 'whatsapp'}
+              customShareTemplate={state.customShareTemplate || ''}
+              language={language}
+              appearanceDensity={appearanceDensity}
+              showPopupCalculator={showPopupCalculator}
+              security={state.security || {}}
+              securityConfigured={securityConfigured}
+              products={state.products}
+              customers={state.customers}
+              bills={state.bills}
+              profitPeriods={state.profitPeriods}
+              activeProfitPeriodId={state.activeProfitPeriodId}
+              onStartNewProfitPeriod={handleStartNewProfitPeriod}
+              pendingSync={state.pendingSync}
+              lastSync={state.lastSync}
+              offline={offline}
+              isSyncing={isSyncing}
+              storeId={state.storeId}
+              onUpdateShopName={handleUpdateShopName}
+              onUpdateSharingPreference={handleUpdateSharingPreference}
+              onUpdateCustomShareTemplate={handleUpdateCustomShareTemplate}
+              onUpdateLanguage={handleUpdateLanguage}
+              onUpdateAppearanceDensity={handleUpdateAppearanceDensity}
+              onUpdateShowPopupCalculator={handleUpdateShowPopupCalculator}
+              onUpdateSecurity={handleUpdateSecurity}
+              onLockNow={() => {
+                setProtectedTabUnlocked(false);
+                setPendingTabAuth(null);
+                setIsAppLocked(true);
+              }}
+              onReplaySplash={() => setShowSplash(true)}
+              onSyncNow={runCloudSync}
+              onDownloadBackup={handleDownloadBackup}
+              onRestoreBackup={handleRestoreBackup}
+              onRequestClearAllData={handleRequestClearAllData}
+              onOpenReceipt={(bill) => setActiveReceipt(bill)}
+              onNotify={showToast}
+            />
+          ))}
+      </main>
+
+      {/* Mobile Sticky Cart Trigger (POS only, hidden on lg desktop) */}
+      {activeTab === 'pos' && cart.length > 0 && (
+        <div className="lg:hidden fixed bottom-[72px] inset-x-3 z-30 no-print">
+          <button
+            type="button"
+            onClick={() => setMobileCartOpen(true)}
+            className="w-full min-h-[52px] px-4 py-2.5 bg-slate-900 text-white rounded-2xl shadow-lg flex items-center justify-between gap-3 active:scale-[0.99] transition-transform"
+          >
+            <div className="text-left">
+              <div className="text-[11px] text-slate-300 tabular-nums">
+                {cart.length} {cart.length === 1 ? 'Item' : 'Items'} in Bill
+              </div>
+              <div className="text-base font-extrabold tabular-nums">
+                Rs. {cartTotal.toLocaleString()}
+              </div>
+            </div>
+            <span className="px-3.5 py-2 bg-emerald-600 rounded-xl text-xs font-bold flex items-center gap-1.5 whitespace-nowrap">
+              <span>View Bill</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </span>
+          </button>
+        </div>
+      )}
+
+      {/* Mobile Bottom Tab Bar */}
+      <nav
+        className="md:hidden fixed bottom-0 inset-x-0 z-40 h-16 bg-white/95 backdrop-blur-md border-t border-slate-200 grid grid-cols-5 items-center no-print"
+        aria-label="Mobile navigation"
+      >
+        {navItems.map((item) => {
+          const active = activeTab === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => handleSelectNavTab(item.id)}
+              className={`min-h-[48px] flex flex-col items-center justify-center gap-1 text-[11px] font-semibold transition-colors ${
+                active ? 'text-emerald-700' : 'text-slate-500'
+              }`}
+            >
+              {item.icon}
+              <span>{item.label}</span>
+            </button>
+          );
+        })}
+      </nav>
+
+      {/* Mobile Checkout Sheet Modal */}
+      {mobileCartOpen && (
+        <div
+          className="lg:hidden fixed inset-0 z-50 flex items-end bg-slate-950/50 backdrop-blur-xs no-print"
+          onClick={() => setMobileCartOpen(false)}
+          role="dialog"
+          aria-modal="true"
+        >
+          <div
+            className="w-full bg-white rounded-t-3xl p-4 pb-6 max-h-[90dvh] overflow-y-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between mb-3">
+              <div className="w-10 h-1.5 bg-slate-200 rounded-full mx-auto" />
+              <button
+                type="button"
+                onClick={() => setMobileCartOpen(false)}
+                aria-label="Close bill drawer"
+                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-full text-slate-500 hover:bg-slate-100"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <CartPanel
+              cart={cart}
+              customers={state.customers}
+              paymentMode={paymentMode}
+              selectedCustomerId={selectedCustomerId}
+              partialPaidInput={partialPaidInput}
+              onPaymentModeChange={handlePaymentModeChange}
+              onCustomerChange={setSelectedCustomerId}
+              onPartialPaidChange={setPartialPaidInput}
+              onRemoveItem={handleRemoveCartItem}
+              onAdjustPackedQty={handleAdjustPackedQty}
+              onClearCart={() => {
+                setCart([]);
+                setPartialPaidInput('');
+                setMobileCartOpen(false);
+              }}
+              onOpenNewCustomer={() => setNewCustomerContext('cart')}
+              onFinalizeBill={handleFinalizeBill}
+              isSubmittingBill={isSubmittingBill}
+            />
+          </div>
+        </div>
+      )}
+
+      {/* Loose Item Calculator Modal */}
+      {looseProduct && (
+        <LooseCalculatorModal
+          product={looseProduct}
+          onClose={() => setLooseProduct(null)}
+          onAdd={handleAddLooseItem}
+          onNotify={showToast}
+        />
+      )}
+
+      {/* Add Customer Modal */}
+      {newCustomerContext !== 'none' && (
+        <AddCustomerModal
+          onClose={() => setNewCustomerContext('none')}
+          onSave={handleSaveNewCustomer}
+          onNotify={showToast}
+        />
+      )}
+
+      {/* Digital Receipt Modal */}
+      {activeReceipt && (
+        <ReceiptModal
+          shopName={shopName}
+          bill={activeReceipt}
+          customer={receiptCustomer}
+          onClose={() => setActiveReceipt(null)}
+          onNotify={showToast}
+        />
+      )}
+
+      {/* Customer Rate List (A4 PDF) Modal */}
+      {rateListOpen && (
+        <RateListModal
+          shopName={shopName}
+          products={state.products}
+          onClose={() => setRateListOpen(false)}
+          onNotify={showToast}
+        />
+      )}
+
+      {/* Ledger Receipt / Handwritten Bill Full Preview Modal */}
+      {previewAttachmentState && (
+        <AttachmentPreviewModal
+          attachment={previewAttachmentState.attachment}
+          title={previewAttachmentState.title}
+          subtitle={previewAttachmentState.subtitle}
+          amountLabel={previewAttachmentState.amountLabel}
+          onClose={() => setPreviewAttachmentState(null)}
+          onNotify={showToast}
+        />
+      )}
+
+      {/* Floating Popup Calculator Modal (Session-only scratchpad, zero financial persistence) */}
+      {showPopupCalculator && calculatorOpen && (
+        <PopupCalculatorModal onClose={() => setCalculatorOpen(false)} />
+      )}
+
+      {/* Step 1: Confirmation Warning before Security Auth Gate */}
+      {protectedWorkflow?.step === 'confirm' && (
+        <DeleteWarningModal
+          title={
+            protectedWorkflow.action === 'clear-khata'
+              ? `Clear Khata for "${protectedWorkflow.customer.name}"?`
+              : protectedWorkflow.action === 'delete-customer'
+                ? `Delete Customer "${protectedWorkflow.customer.name}"?`
+                : 'Erase All Store Data?'
+          }
+          warningMessage={
+            protectedWorkflow.action === 'clear-khata'
+              ? `Are you sure you want to clear all ${protectedWorkflow.customer.ledger.length} transaction entries for "${protectedWorkflow.customer.name}" and reset their balance to Rs. 0? You will be asked to verify with PIN or Biometric authentication next.`
+              : protectedWorkflow.action === 'delete-customer'
+                ? `Warning: This will permanently delete "${protectedWorkflow.customer.name}", all ${protectedWorkflow.customer.ledger.length} Khata entries, and revoke any shared web links. Owner authentication is required before deletion.`
+                : `Warning: This will permanently erase all ${state.products.length} products, all ${state.customers.length} customers & Khata ledgers, and all ${state.bills.length} saved bills from this device. Owner PIN or Biometric authentication is required.`
+          }
+          confirmLabel={
+            protectedWorkflow.action === 'clear-khata'
+              ? 'Continue to Verify'
+              : 'Continue to Authenticate'
+          }
+          requireAck={false}
+          onCancel={() => {
+            authProofRef.current = null;
+            setProtectedWorkflow(null);
+          }}
+          onConfirm={() => {
+            setProtectedWorkflow((prev) => (prev ? { ...prev, step: 'auth' } : null));
+          }}
+        />
+      )}
+
+      {/* Step 2: Mandatory Owner Security Authentication Gate (Clear Khata / Delete Customer / Erase All Data) */}
+      {protectedWorkflow?.step === 'auth' && (
+        <AuthGateModal
+          mode="action-verify"
+          title={
+            protectedWorkflow.action === 'clear-khata'
+              ? 'Verify to Clear Customer Khata'
+              : protectedWorkflow.action === 'delete-customer'
+                ? 'Verify to Delete Customer'
+                : 'Verify to Erase All Store Data'
+          }
+          subtitle={
+            protectedWorkflow.action === 'clear-all-data'
+              ? `Confirm store owner identity for "${displayBrand}"`
+              : `Confirm identity for "${protectedWorkflow.customer.name}"`
+          }
+          security={state.security || {}}
+          onUpdateSecurity={handleUpdateSecurity}
+          onCancel={() => {
+            authProofRef.current = null;
+            setProtectedWorkflow(null);
+          }}
+          onOpenSecuritySettings={() => {
+            authProofRef.current = null;
+            setProtectedWorkflow(null);
+            handleSelectNavTab('settings', 'security');
+          }}
+          onVerified={() => {
+            if (!isSecurityConfigured(stateRef.current.security)) {
+              authProofRef.current = null;
+              setProtectedWorkflow(null);
+              showToast('Security configuration required first');
+              return;
+            }
+            const nonce = generateActionNonce();
+            const target = protectedWorkflow;
+            const targetEntityId =
+              target.action === 'clear-all-data' ? '__STORE__' : target.customer.id;
+            authProofRef.current = {
+              nonce,
+              action: target.action,
+              customerId: targetEntityId,
+              issuedAt: Date.now(),
+            };
+            if (target.action === 'clear-khata') {
+              setProtectedWorkflow(null);
+              void executeAuthorizedClearKhata(target.customer.id, nonce);
+            } else if (target.action === 'delete-customer') {
+              setProtectedWorkflow({
+                action: 'delete-customer',
+                customer: target.customer,
+                step: 'final-confirm',
+              });
+            } else {
+              setProtectedWorkflow({
+                action: 'clear-all-data',
+                step: 'final-confirm',
+              });
+            }
+          }}
+        />
+      )}
+
+      {/* Step 3: Final Irreversible Confirmation (Delete Customer / Erase Store after Authentication) */}
+      {protectedWorkflow?.step === 'final-confirm' &&
+        protectedWorkflow.action === 'delete-customer' && (
+          <DeleteWarningModal
+            title={`Final Confirmation: Delete "${protectedWorkflow.customer.name}"?`}
+            warningMessage={`Authentication verified. Confirm permanent deletion of "${protectedWorkflow.customer.name}" and all associated Khata history. This cannot be undone.`}
+            confirmLabel="Delete Permanently"
+            requireAck
+            onCancel={() => {
+              authProofRef.current = null;
+              setProtectedWorkflow(null);
+            }}
+            onConfirm={() => {
+              const nonce = authProofRef.current?.nonce || '';
+              const targetId = protectedWorkflow.customer.id;
+              setProtectedWorkflow(null);
+              void executeAuthorizedDeleteCustomer(targetId, nonce);
+            }}
+          />
+        )}
+
+      {protectedWorkflow?.step === 'final-confirm' &&
+        protectedWorkflow.action === 'clear-all-data' && (
+          <DeleteWarningModal
+            title="Final Confirmation: Erase All Store Data?"
+            warningMessage="Authentication verified. Confirm permanent erasure of all products, customers, Khata records, and bills from this device. Download a JSON backup first if you need a copy."
+            confirmLabel="Erase Everything"
+            requireAck
+            onCancel={() => {
+              authProofRef.current = null;
+              setProtectedWorkflow(null);
+            }}
+            onConfirm={() => {
+              const nonce = authProofRef.current?.nonce || '';
+              setProtectedWorkflow(null);
+              executeAuthorizedClearAllData(nonce);
+            }}
+          />
+        )}
+
+      {/* Protected Section Access Verification Gate (Stock / Settings) */}
+      {pendingTabAuth && !isAppLocked && securityConfigured && (
+        <AuthGateModal
+          mode="action-verify"
+          title={
+            pendingTabAuth.tab === 'stock'
+              ? 'Verify to Open Stock'
+              : 'Verify to Open Settings'
+          }
+          subtitle={
+            pendingTabAuth.tab === 'stock'
+              ? 'Authenticate to view inventory, product costs & batches'
+              : 'Authenticate to access profit analysis, backups & store settings'
+          }
+          security={state.security || {}}
+          onUpdateSecurity={handleUpdateSecurity}
+          onCancel={() => {
+            setPendingTabAuth(null);
+          }}
+          onVerified={() => {
+            const target = pendingTabAuth;
+            setProtectedTabUnlocked(true);
+            setPendingTabAuth(null);
+            if (target) {
+              setActiveTab(target.tab);
+              if (target.tab === 'settings') {
+                setSettingsSubScreen(target.subScreen || 'menu');
+              }
+            }
+          }}
+        />
+      )}
+
+      {/* App Login Protection Lock Screen (shown right after splash finishes & on background resume) */}
+      {!showSplash && isAppLocked && securityConfigured && (
+        <AuthGateModal
+          mode="app-lock"
+          title={`${displayBrand} Locked`}
+          subtitle="Verify your identity to access your store"
+          security={state.security || {}}
+          onUpdateSecurity={handleUpdateSecurity}
+          onVerified={() => setIsAppLocked(false)}
+        />
+      )}
+    </div>
+  );
+}

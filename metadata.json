@@ -1,0 +1,6 @@
+{
+  "name": "Al-Madina Kirana POS & Khata",
+  "description": "Offline-first Kirana POS billing, smart loose-item calculator, digital Khata ledger, and stock management.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

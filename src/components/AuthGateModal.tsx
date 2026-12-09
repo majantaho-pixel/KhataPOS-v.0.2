@@ -1,0 +1,428 @@
+import React, { useEffect, useState } from 'react';
+import { Fingerprint, KeyRound, Lock, ShieldAlert, X } from 'lucide-react';
+import { SecuritySettings } from '../types';
+import {
+  authenticateWithBiometrics,
+  clearFailedSecurityState,
+  computeNextFailedSecurityState,
+  generateRecoveryKey,
+  getLockoutRemainingSeconds,
+  hashSecretValue,
+  isValidPinFormat,
+  verifySecretHashWithMigration,
+} from '../utils/security';
+
+interface AuthGateModalProps {
+  mode: 'app-lock' | 'action-verify';
+  title: string;
+  subtitle: string;
+  security: SecuritySettings;
+  onUpdateSecurity: (next: SecuritySettings) => void;
+  onVerified: () => void;
+  onCancel?: () => void;
+  onOpenSecuritySettings?: () => void;
+}
+
+export const AuthGateModal: React.FC<AuthGateModalProps> = ({
+  mode,
+  title,
+  subtitle,
+  security,
+  onUpdateSecurity,
+  onVerified,
+  onCancel,
+  onOpenSecuritySettings,
+}) => {
+  const [pinInput, setPinInput] = useState('');
+  const [errorMsg, setErrorMsg] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [lockSeconds, setLockSeconds] = useState(() =>
+    getLockoutRemainingSeconds(security)
+  );
+
+  // Recovery flow state
+  const [recoveryMode, setRecoveryMode] = useState(false);
+  const [recoveryInput, setRecoveryInput] = useState('');
+  const [newPinInput, setNewPinInput] = useState('');
+  const [confirmPinInput, setConfirmPinInput] = useState('');
+  const [issuedRecoveryKey, setIssuedRecoveryKey] = useState<string | null>(null);
+
+  const hasPin = Boolean(security.pinHash);
+  const hasBiometric = Boolean(security.biometricEnabled);
+  const isConfigured = hasPin || hasBiometric;
+
+  useEffect(() => {
+    const updateTimer = () => {
+      setLockSeconds(getLockoutRemainingSeconds(security));
+    };
+    updateTimer();
+    const id = window.setInterval(updateTimer, 1000);
+    return () => window.clearInterval(id);
+  }, [security]);
+
+  const tryBiometricAuth = async () => {
+    if (!hasBiometric || busy) return;
+    setBusy(true);
+    setErrorMsg('');
+    try {
+      const ok = await authenticateWithBiometrics(subtitle, security.webCredentialId);
+      if (ok) {
+        onUpdateSecurity(clearFailedSecurityState(security));
+        onVerified();
+      } else {
+        setErrorMsg(
+          hasPin
+            ? 'Biometric check not completed. Enter your PIN below.'
+            : 'Biometric authentication failed. Please try again.'
+        );
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  useEffect(() => {
+    if (hasBiometric && lockSeconds === 0) {
+      void tryBiometricAuth();
+    }
+    // Run once on mount when modal opens
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const handlePinSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!hasPin || busy) return;
+
+    const remaining = getLockoutRemainingSeconds(security);
+    if (remaining > 0) {
+      setLockSeconds(remaining);
+      setErrorMsg(`Too many attempts. Try again in ${remaining}s.`);
+      return;
+    }
+
+    if (!pinInput.trim()) {
+      setErrorMsg('Enter your security PIN');
+      return;
+    }
+
+    setBusy(true);
+    setErrorMsg('');
+    try {
+      const check = await verifySecretHashWithMigration(pinInput, security.pinHash);
+      if (check.valid) {
+        onUpdateSecurity({
+          ...clearFailedSecurityState(security),
+          ...(check.migratedHash ? { pinHash: check.migratedHash } : {}),
+        });
+        setPinInput('');
+        onVerified();
+      } else {
+        const nextSec = computeNextFailedSecurityState(security);
+        onUpdateSecurity(nextSec);
+        const nextWait = getLockoutRemainingSeconds(nextSec);
+        setPinInput('');
+        setErrorMsg(
+          nextWait > 0
+            ? `Incorrect PIN. Locked for ${nextWait}s to prevent unauthorized attempts.`
+            : `Incorrect PIN (${Math.max(0, 5 - (nextSec.failedAttempts || 0))} attempts remaining before cooldown).`
+        );
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRecoverPin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!security.recoveryCodeHash) {
+      setErrorMsg('No recovery key was configured for this store.');
+      return;
+    }
+    if (!isValidPinFormat(newPinInput)) {
+      setErrorMsg('New PIN must be 4 to 6 numeric digits.');
+      return;
+    }
+    if (newPinInput !== confirmPinInput) {
+      setErrorMsg('New PIN confirmation does not match.');
+      return;
+    }
+
+    setBusy(true);
+    setErrorMsg('');
+    try {
+      const normalizedKey = recoveryInput.trim().toUpperCase();
+      const recCheck = await verifySecretHashWithMigration(normalizedKey, security.recoveryCodeHash);
+      if (!recCheck.valid) {
+        setErrorMsg('Invalid Owner Recovery Key.');
+        return;
+      }
+
+      const nextPinHash = await hashSecretValue(newPinInput);
+      const nextRecoveryKey = generateRecoveryKey();
+      const nextRecoveryHash = await hashSecretValue(nextRecoveryKey);
+
+      onUpdateSecurity({
+        ...clearFailedSecurityState(security),
+        pinHash: nextPinHash,
+        recoveryCodeHash: nextRecoveryHash,
+      });
+      setIssuedRecoveryKey(nextRecoveryKey);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (!isConfigured) {
+    return (
+      <div
+        className="fixed inset-0 z-[90] flex items-center justify-center bg-slate-950/65 backdrop-blur-xs p-4"
+        role="dialog"
+        aria-modal="true"
+      >
+        <div className="w-full max-w-md bg-white rounded-2xl p-6 shadow-2xl space-y-4">
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
+                <ShieldAlert className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="text-base font-bold text-slate-900">Security Setup Required</h3>
+                <p className="text-xs text-slate-500 mt-0.5">Protected Customer Action</p>
+              </div>
+            </div>
+            {onCancel && (
+              <button
+                type="button"
+                onClick={onCancel}
+                aria-label="Close"
+                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-full text-slate-500 hover:bg-slate-100"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+
+          <p className="text-xs sm:text-sm text-slate-700 leading-relaxed bg-amber-50 border border-amber-200 rounded-xl p-3.5">
+            To protect customer accounts against accidental or unauthorized clearing or deletion, please configure a PIN or Biometric Lock in{' '}
+            <strong>Settings &rarr; Security &amp; App Lock</strong> first.
+          </p>
+
+          <div className="grid grid-cols-2 gap-2.5">
+            {onCancel && (
+              <button
+                type="button"
+                onClick={onCancel}
+                className="min-h-[44px] px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 text-sm font-semibold rounded-xl"
+              >
+                Cancel
+              </button>
+            )}
+            {onOpenSecuritySettings && (
+              <button
+                type="button"
+                onClick={onOpenSecuritySettings}
+                className="min-h-[44px] px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold rounded-xl"
+              >
+                Open Security Setup
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div
+      className={`fixed inset-0 z-[90] flex items-center justify-center p-4 ${
+        mode === 'app-lock'
+          ? 'bg-emerald-900/95 backdrop-blur-md'
+          : 'bg-slate-950/65 backdrop-blur-xs'
+      }`}
+      role="dialog"
+      aria-modal="true"
+    >
+      <div className="w-full max-w-sm bg-white rounded-2xl p-6 shadow-2xl space-y-4">
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+              <Lock className="w-5 h-5" />
+            </div>
+            <div>
+              <h3 className="text-base font-bold text-slate-900">{title}</h3>
+              <p className="text-xs text-slate-500 mt-0.5">{subtitle}</p>
+            </div>
+          </div>
+          {mode === 'action-verify' && onCancel && (
+            <button
+              type="button"
+              onClick={onCancel}
+              aria-label="Cancel verification"
+              className="min-h-[40px] min-w-[40px] -mr-2 -mt-1 flex items-center justify-center rounded-full text-slate-500 hover:bg-slate-100"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
+        </div>
+
+        {errorMsg && (
+          <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs font-semibold text-rose-700">
+            {errorMsg}
+          </div>
+        )}
+
+        {issuedRecoveryKey ? (
+          <div className="space-y-3">
+            <div className="p-3.5 bg-emerald-50 border border-emerald-200 rounded-xl space-y-1.5">
+              <p className="text-xs font-bold text-emerald-900">
+                PIN Reset Complete · Save Your New Recovery Key
+              </p>
+              <div className="p-2.5 bg-white border border-emerald-200 rounded-lg font-mono text-sm font-bold text-center text-slate-900 select-all">
+                {issuedRecoveryKey}
+              </div>
+              <p className="text-[11px] text-emerald-800">
+                Write this key down safely. It is shown once and lets you reset your PIN if forgotten.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setIssuedRecoveryKey(null);
+                setRecoveryMode(false);
+                onVerified();
+              }}
+              className="w-full min-h-[44px] bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold rounded-xl"
+            >
+              Continue
+            </button>
+          </div>
+        ) : recoveryMode ? (
+          <form onSubmit={handleRecoverPin} className="space-y-3">
+            <div>
+              <label htmlFor="sec-rec-key" className="block text-xs font-semibold text-slate-700 mb-1">
+                Owner Recovery Key
+              </label>
+              <input
+                id="sec-rec-key"
+                type="text"
+                value={recoveryInput}
+                onChange={(e) => setRecoveryInput(e.target.value)}
+                placeholder="KP-XXXX-XXXX"
+                className="w-full min-h-[44px] px-3.5 py-2 text-sm font-mono uppercase border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-600"
+              />
+            </div>
+            <div>
+              <label htmlFor="sec-rec-pin" className="block text-xs font-semibold text-slate-700 mb-1">
+                New 4–6 Digit PIN
+              </label>
+              <input
+                id="sec-rec-pin"
+                type="password"
+                inputMode="numeric"
+                maxLength={6}
+                value={newPinInput}
+                onChange={(e) => setNewPinInput(e.target.value.replace(/\D/g, ''))}
+                className="w-full min-h-[44px] px-3.5 py-2 text-sm tabular-nums border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-600"
+              />
+            </div>
+            <div>
+              <label htmlFor="sec-rec-pin2" className="block text-xs font-semibold text-slate-700 mb-1">
+                Confirm New PIN
+              </label>
+              <input
+                id="sec-rec-pin2"
+                type="password"
+                inputMode="numeric"
+                maxLength={6}
+                value={confirmPinInput}
+                onChange={(e) => setConfirmPinInput(e.target.value.replace(/\D/g, ''))}
+                className="w-full min-h-[44px] px-3.5 py-2 text-sm tabular-nums border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-600"
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setRecoveryMode(false);
+                  setErrorMsg('');
+                }}
+                className="min-h-[42px] bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold rounded-xl"
+              >
+                Back to PIN
+              </button>
+              <button
+                type="submit"
+                disabled={busy}
+                className="min-h-[42px] bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl"
+              >
+                Reset PIN
+              </button>
+            </div>
+          </form>
+        ) : (
+          <div className="space-y-3">
+            {hasBiometric && (
+              <button
+                type="button"
+                disabled={busy || lockSeconds > 0}
+                onClick={tryBiometricAuth}
+                className="w-full min-h-[46px] px-4 py-2.5 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 text-sm font-bold rounded-xl flex items-center justify-center gap-2 transition-colors disabled:opacity-50"
+              >
+                <Fingerprint className="w-5 h-5" />
+                <span>{busy ? 'Waiting for Biometric...' : 'Verify with Biometric'}</span>
+              </button>
+            )}
+
+            {hasPin && (
+              <form onSubmit={handlePinSubmit} className="space-y-3">
+                <div>
+                  <label htmlFor="auth-pin-input" className="block text-xs font-semibold text-slate-600 mb-1">
+                    Enter Security PIN
+                  </label>
+                  <input
+                    id="auth-pin-input"
+                    type="password"
+                    inputMode="numeric"
+                    maxLength={6}
+                    value={pinInput}
+                    disabled={lockSeconds > 0}
+                    onChange={(e) => setPinInput(e.target.value.replace(/\D/g, ''))}
+                    placeholder="4–6 digit PIN"
+                    autoFocus={!hasBiometric}
+                    className="w-full min-h-[46px] px-3.5 py-2 text-lg font-bold tracking-[0.3em] text-center tabular-nums border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={busy || lockSeconds > 0}
+                  className="w-full min-h-[46px] bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-sm font-bold rounded-xl flex items-center justify-center gap-2 transition-colors"
+                >
+                  <KeyRound className="w-4 h-4" />
+                  <span>
+                    {lockSeconds > 0 ? `Locked (${lockSeconds}s)` : 'Verify PIN'}
+                  </span>
+                </button>
+              </form>
+            )}
+
+            {hasPin && security.recoveryCodeHash && (
+              <div className="text-center pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRecoveryMode(true);
+                    setErrorMsg('');
+                  }}
+                  className="text-xs font-semibold text-slate-500 hover:text-slate-800 underline underline-offset-4"
+                >
+                  Forgot PIN? Use Owner Recovery Key
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
