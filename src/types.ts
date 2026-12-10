@@ -51,6 +51,23 @@ export interface LedgerItem {
   total: number;
 }
 
+export interface InvoiceEditAuditItemSnapshot {
+  name: string;
+  qtyLabel: string;
+  rate: number;
+  total: number;
+}
+
+export interface InvoiceEditAuditEntry {
+  editedAt: string;
+  previousTotal: number;
+  newTotal: number;
+  difference: number;
+  originalTotal?: number;
+  originalItems?: InvoiceEditAuditItemSnapshot[];
+  note?: string;
+}
+
 export interface LedgerEntry {
   id: string;
   type: 'bill' | 'payment';
@@ -62,6 +79,7 @@ export interface LedgerEntry {
   entrySource?: 'pos_bill' | 'manual_udhar' | 'payment';
   attachmentId?: string;
   attachmentType?: AttachmentType;
+  editHistory?: InvoiceEditAuditEntry[];
 }
 
 export interface Customer {
@@ -110,6 +128,7 @@ export interface Bill {
   totalProfit?: number;
   status?: 'completed' | 'cancelled';
   items: BillItem[];
+  editHistory?: InvoiceEditAuditEntry[];
 }
 
 export interface StockLot {

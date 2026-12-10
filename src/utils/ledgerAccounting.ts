@@ -131,6 +131,129 @@ export function computeCustomerAccounting(customer: Pick<Customer, 'ledger'>): C
   return computeLedgerAccounting(customer.ledger || []);
 }
 
+export interface LedgerEntryUpdateInput {
+  amount?: number;
+  note?: string;
+  date?: string;
+  type?: 'bill' | 'payment';
+}
+
+export function updateCustomerLedgerEntry(
+  ledger: LedgerEntry[],
+  entryId: string,
+  updates: LedgerEntryUpdateInput
+): {
+  found: boolean;
+  nextLedger: LedgerEntry[];
+  updatedEntry: LedgerEntry | null;
+  accounting: CustomerAccounting;
+} {
+  const source = Array.isArray(ledger) ? ledger : [];
+  const idx = source.findIndex((e) => e && e.id === entryId);
+  if (idx === -1) {
+    return {
+      found: false,
+      nextLedger: [...source],
+      updatedEntry: null,
+      accounting: computeLedgerAccounting(source),
+    };
+  }
+
+  const current = source[idx];
+  const nextType: 'bill' | 'payment' =
+    updates.type === 'bill' || updates.type === 'payment' ? updates.type : current.type;
+
+  let nextAmount = Number.isFinite(Number(current.amount))
+    ? Math.max(0, roundCurrency(Number(current.amount)))
+    : 0;
+  if (updates.amount !== undefined) {
+    const parsedAmt = roundCurrency(Number(updates.amount));
+    if (Number.isFinite(Number(updates.amount)) && parsedAmt > 0) {
+      nextAmount = parsedAmt;
+    }
+  }
+
+  let nextDate = current.date;
+  if (typeof updates.date === 'string' && updates.date.trim()) {
+    const parsedTs = Date.parse(updates.date.trim());
+    if (!Number.isNaN(parsedTs)) {
+      nextDate = new Date(parsedTs).toISOString();
+    }
+  }
+
+  let nextNote = current.note;
+  if (updates.note !== undefined) {
+    const trimmed = updates.note.trim();
+    nextNote = trimmed || undefined;
+  }
+
+  let nextEntrySource = current.entrySource;
+  if (nextType !== current.type) {
+    if (nextType === 'payment') {
+      nextEntrySource = current.billId ? 'payment' : undefined;
+    } else if (current.entrySource === 'payment') {
+      nextEntrySource = undefined;
+    }
+  }
+
+  const updatedEntry: LedgerEntry = {
+    ...current,
+    type: nextType,
+    amount: nextAmount,
+    date: nextDate,
+    ...(nextNote !== undefined ? { note: nextNote } : {}),
+    ...(nextEntrySource !== undefined ? { entrySource: nextEntrySource } : {}),
+  };
+  if (nextNote === undefined) {
+    delete updatedEntry.note;
+  }
+  if (nextEntrySource === undefined) {
+    delete updatedEntry.entrySource;
+  }
+
+  const nextLedger = source.map((item, i) => (i === idx ? updatedEntry : item));
+  const accounting = computeLedgerAccounting(nextLedger);
+
+  return {
+    found: true,
+    nextLedger,
+    updatedEntry,
+    accounting,
+  };
+}
+
+export function deleteCustomerLedgerEntry(
+  ledger: LedgerEntry[],
+  entryId: string
+): {
+  found: boolean;
+  nextLedger: LedgerEntry[];
+  removedEntry: LedgerEntry | null;
+  accounting: CustomerAccounting;
+} {
+  const source = Array.isArray(ledger) ? ledger : [];
+  const idx = source.findIndex((e) => e && e.id === entryId);
+  if (idx === -1) {
+    return {
+      found: false,
+      nextLedger: [...source],
+      removedEntry: null,
+      accounting: computeLedgerAccounting(source),
+    };
+  }
+
+  const removedEntry = source[idx];
+  const nextLedger = source.filter((_, i) => i !== idx);
+  const accounting = computeLedgerAccounting(nextLedger);
+
+  return {
+    found: true,
+    nextLedger,
+    removedEntry,
+    accounting,
+  };
+}
+
 export function getTotalMarketUdhar(customers: Customer[]): number {
   return customers.reduce((sum, customer) => {
     const acc = computeCustomerAccounting(customer);
@@ -143,6 +266,50 @@ export function getTotalCustomerAdvanceCredit(customers: Customer[]): number {
     const acc = computeCustomerAccounting(customer);
     return acc.status === 'CREDIT' ? sum + acc.absAmount : sum;
   }, 0);
+}
+
+export function getCustomerLatestTransactionInfo(
+  customer: Pick<Customer, 'ledger'>
+): { latestTimestamp: number; latestDateIso: string | null } {
+  const ledger = Array.isArray(customer.ledger) ? customer.ledger : [];
+  let bestTs = 0;
+  let bestIso: string | null = null;
+
+  for (const entry of ledger) {
+    if (!entry || typeof entry.date !== 'string') continue;
+    const parsed = Date.parse(entry.date);
+    if (!Number.isNaN(parsed)) {
+      if (bestIso === null || parsed > bestTs) {
+        bestTs = parsed;
+        bestIso = entry.date;
+      }
+    } else if (bestIso === null && entry.date.trim()) {
+      bestIso = entry.date;
+    }
+  }
+
+  return {
+    latestTimestamp: bestTs,
+    latestDateIso: bestIso,
+  };
+}
+
+export function sortCustomersByLatestTransaction<
+  T extends Pick<Customer, 'id' | 'name' | 'ledger'>
+>(customers: T[]): T[] {
+  const list = Array.isArray(customers) ? [...customers] : [];
+  if (list.length <= 1) return list;
+
+  const tsByCustomerId = new Map<string, number>();
+  for (const c of list) {
+    tsByCustomerId.set(c.id, getCustomerLatestTransactionInfo(c).latestTimestamp);
+  }
+
+  return list.sort((a, b) => {
+    const ta = tsByCustomerId.get(a.id) ?? 0;
+    const tb = tsByCustomerId.get(b.id) ?? 0;
+    return tb - ta;
+  });
 }
 
 export function formatShareBalanceText(netBalance: number): string {

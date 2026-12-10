@@ -11,10 +11,11 @@ import {
   Layers,
   ShieldAlert,
 } from 'lucide-react';
-import { Product, ProductType, StockLot } from '../types';
+import { Bill, Product, ProductType, StockLot } from '../types';
 import { formatWeight } from '../data/defaultData';
 import { roundCurrency, roundWeightKg } from '../utils/ledgerAccounting';
 import { formatPakistanShortDate } from '../utils/pakistanTime';
+import { sortPosProducts } from '../utils/recordsMetrics';
 import { DeleteWarningModal } from './DeleteWarningModal';
 
 export interface NewShipmentInput {
@@ -25,6 +26,7 @@ export interface NewShipmentInput {
 
 interface StockViewProps {
   products: Product[];
+  bills?: Bill[];
   stockLots?: StockLot[];
   securityConfigured?: boolean;
   onOpenSecuritySetup?: () => void;
@@ -42,6 +44,7 @@ type StockFilter = 'all' | 'low' | 'loose' | 'packed';
 
 export const StockView: React.FC<StockViewProps> = ({
   products,
+  bills = [],
   stockLots = [],
   securityConfigured = true,
   onOpenSecuritySetup,
@@ -71,7 +74,12 @@ export const StockView: React.FC<StockViewProps> = ({
 
   const lowCount = products.filter((p) => p.stock <= p.lowLimit).length;
 
-  const filtered = products.filter((p) => {
+  const sortedProducts = useMemo(
+    () => sortPosProducts(products, bills, 'best_selling'),
+    [products, bills]
+  );
+
+  const filtered = sortedProducts.filter((p) => {
     const matchesFilter =
       filter === 'all' ||
       (filter === 'low' ? p.stock <= p.lowLimit : p.type === filter);

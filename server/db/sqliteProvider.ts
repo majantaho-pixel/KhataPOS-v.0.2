@@ -793,8 +793,12 @@ export class SqliteDatabaseProvider implements DatabaseProvider {
       const checkCust = conn.prepare(
         'SELECT 1 AS ok FROM customers WHERE store_id = ? AND customer_id = ? LIMIT 1'
       );
+      const checkById = conn.prepare(
+        `SELECT attachment_id, attachment_type FROM ledger_attachments
+         WHERE store_id = ? AND attachment_id = ? LIMIT 1`
+      );
       const checkTx = conn.prepare(
-        `SELECT attachment_id FROM ledger_attachments
+        `SELECT attachment_id, attachment_type FROM ledger_attachments
          WHERE store_id = ? AND customer_id = ? AND transaction_id = ? LIMIT 1`
       );
       const insertStmt = conn.prepare(
@@ -803,6 +807,12 @@ export class SqliteDatabaseProvider implements DatabaseProvider {
            attachment_type, mime_type, data_url, storage_backend, object_key, sha256, size_bytes,
            width, height, created_at
          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      );
+      const updateAutoReceiptStmt = conn.prepare(
+        `UPDATE ledger_attachments
+         SET bill_id = ?, mime_type = ?, data_url = ?, storage_backend = ?,
+             object_key = ?, sha256 = ?, size_bytes = ?, width = ?, height = ?, created_at = ?
+         WHERE store_id = ? AND attachment_id = ? AND attachment_type = 'AUTO_RECEIPT'`
       );
 
       for (const att of attachments) {
@@ -813,10 +823,37 @@ export class SqliteDatabaseProvider implements DatabaseProvider {
           continue;
         }
         const existingForTx = checkTx.get(storeId, att.customerId, att.transactionId) as
-          | { attachment_id: string }
+          | { attachment_id: string; attachment_type: 'AUTO_RECEIPT' | 'MANUAL_UDHAR_BILL' }
           | undefined;
         if (existingForTx && existingForTx.attachment_id !== att.id) {
           syncedIds.push(att.id);
+          continue;
+        }
+
+        const existingById = checkById.get(storeId, att.id) as
+          | { attachment_id: string; attachment_type: 'AUTO_RECEIPT' | 'MANUAL_UDHAR_BILL' }
+          | undefined;
+
+        if (existingById) {
+          if (existingById.attachment_type === 'AUTO_RECEIPT' && att.type === 'AUTO_RECEIPT') {
+            updateAutoReceiptStmt.run(
+              att.billId || null,
+              att.mimeType,
+              att.dataUrl || '',
+              att.storageBackend || 'sqlite_inline',
+              att.objectKey || null,
+              att.sha256 || null,
+              Math.max(0, Math.round(att.sizeBytes || 0)),
+              Math.max(0, Math.round(att.width || 0)),
+              Math.max(0, Math.round(att.height || 0)),
+              att.createdAt || new Date().toISOString(),
+              storeId,
+              att.id
+            );
+            syncedIds.push(att.id);
+          } else {
+            skippedIds.push(att.id);
+          }
           continue;
         }
 

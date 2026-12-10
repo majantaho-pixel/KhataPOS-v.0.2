@@ -28,7 +28,26 @@ jobs:
         run: npm install --no-audit --no-fund
 
       - name: Build web app
+        env:
+          VITE_APP_VERSION: 1.0.${{ github.run_number }}
         run: npm run build
+
+      - name: Generate OTA Delta Manifest & Bundle
+        env:
+          ANDROID_VERSION_CODE: ${{ github.run_number }}
+          ANDROID_VERSION_NAME: 1.0.${{ github.run_number }}
+          MIN_NATIVE_VERSION_CODE: 1
+        run: node scripts/generate-ota-manifest.mjs
+
+      - name: Publish OTA Live Delta Branch
+        run: |
+          cd ota-output/ota-live
+          git init -q
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -q -m "OTA Live Bundle v1.0.${{ github.run_number }} (Build ${{ github.run_number }})"
+          git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" HEAD:refs/heads/ota-live
 
       - name: Sync Capacitor Android assets
         run: npx cap sync android
@@ -42,12 +61,39 @@ jobs:
       - name: Make Gradle wrapper executable
         run: chmod +x android/gradlew
 
-      - name: Build Debug APK
+      - name: Configure consistent APK signing
+        id: signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > android/app/release.keystore
+            echo "KEYSTORE_PATH=release.keystore" >> "$GITHUB_ENV"
+            echo "build_task=assembleRelease" >> "$GITHUB_OUTPUT"
+            echo "apk_path=android/app/build/outputs/apk/release/app-release.apk" >> "$GITHUB_OUTPUT"
+            echo "Signed release APK mode enabled."
+          else
+            keytool -list -keystore android/app/debug.keystore -storepass android >/dev/null
+            echo "build_task=assembleDebug" >> "$GITHUB_OUTPUT"
+            echo "apk_path=android/app/build/outputs/apk/debug/app-debug.apk" >> "$GITHUB_OUTPUT"
+            echo "Consistent repository debug keystore signing enabled."
+          fi
+
+      - name: Build Android APK
         working-directory: android
-        run: ./gradlew assembleDebug --no-daemon
+        env:
+          ANDROID_VERSION_CODE: ${{ github.run_number }}
+          ANDROID_VERSION_NAME: 1.0.${{ github.run_number }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: ./gradlew ${{ steps.signing.outputs.build_task }} --no-daemon
 
       - name: Prepare KhataPOS.apk
-        run: cp android/app/build/outputs/apk/debug/app-debug.apk KhataPOS.apk
+        run: cp "${{ steps.signing.outputs.apk_path }}" KhataPOS.apk
 
       - name: Upload KhataPOS APK Artifact
         uses: actions/upload-artifact@v4
@@ -56,15 +102,19 @@ jobs:
           path: KhataPOS.apk
           retention-days: 30
 
-      - name: Publish APK to GitHub Releases
+      - name: Publish APK & OTA Bundle to GitHub Releases
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest-apk
-          name: KhataPOS Android APK (Latest)
+          name: KhataPOS Android APK v1.0.${{ github.run_number }}
           body: |
-            Latest automated Android APK build for **KhataPOS**.
-            Download `KhataPOS.apk` below and install it on your Android device.
-          files: KhataPOS.apk
+            Latest automated build for **KhataPOS**.
+            Version: `v1.0.${{ github.run_number }}` (Build `${{ github.run_number }}`)
+            In-app Auto Update downloads only changed files in the background and updates seamlessly while preserving all Khata data.
+          files: |
+            KhataPOS.apk
+            ota-output/khatapos-ota-manifest.json
+            ota-output/khatapos-web-bundle.zip
           make_latest: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

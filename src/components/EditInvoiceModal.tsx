@@ -1,0 +1,536 @@
+import React, { useMemo, useState } from 'react';
+import {
+  FileText,
+  History,
+  Plus,
+  Save,
+  Trash2,
+  X,
+} from 'lucide-react';
+import type { Bill, Customer, LedgerEntry, Product } from '../types';
+import { computeCustomerAccounting, formatBalanceSummary, roundCurrency } from '../utils/ledgerAccounting';
+import {
+  INVOICE_UNIT_OPTIONS,
+  buildEditableInvoiceLines,
+  computeEditableLineTotal,
+  createInvoiceLineId,
+  inferProductTypeFromUnit,
+  normalizeInvoiceUnit,
+  type EditableInvoiceLine,
+} from '../utils/invoiceEditor';
+
+interface EditInvoiceModalProps {
+  customer: Customer;
+  entry: LedgerEntry;
+  bill: Bill | null;
+  products: Product[];
+  onClose: () => void;
+  onSave: (params: {
+    customerId: string;
+    entryId: string;
+    editedLines: EditableInvoiceLine[];
+    nextDateIso: string;
+    nextNote: string;
+  }) => Promise<boolean>;
+  onNotify: (msg: string) => void;
+}
+
+function formatIsoToDatetimeLocal(iso: string): string {
+  const ts = Date.parse(iso);
+  if (Number.isNaN(ts)) return '';
+  const d = new Date(ts);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+export const EditInvoiceModal: React.FC<EditInvoiceModalProps> = ({
+  customer,
+  entry,
+  bill,
+  products,
+  onClose,
+  onSave,
+  onNotify,
+}) => {
+  const [lines, setLines] = useState<EditableInvoiceLine[]>(() =>
+    buildEditableInvoiceLines({ bill, entry, products })
+  );
+  const [dateDraft, setDateDraft] = useState(() => formatIsoToDatetimeLocal(entry.date));
+  const [noteDraft, setNoteDraft] = useState(() => entry.note || '');
+  const [selectedCatalogId, setSelectedCatalogId] = useState<string>('');
+  const [saving, setSaving] = useState(false);
+
+  const previousTotal = roundCurrency(entry.amount);
+  const originalRecordedTotal =
+    entry.editHistory && entry.editHistory.length > 0 && typeof entry.editHistory[0].originalTotal === 'number'
+      ? roundCurrency(entry.editHistory[0].originalTotal)
+      : previousTotal;
+
+  const updatedTotal = useMemo(
+    () =>
+      roundCurrency(
+        lines.reduce((sum, line) => sum + computeEditableLineTotal(line), 0)
+      ),
+    [lines]
+  );
+
+  const difference = updatedTotal - previousTotal;
+
+  const currentAccounting = useMemo(
+    () => computeCustomerAccounting(customer),
+    [customer]
+  );
+  const projectedBalance = currentAccounting.netBalance + difference;
+
+  const linkedPaidForBill = useMemo(() => {
+    if (!entry.billId) return 0;
+    return (customer.ledger || [])
+      .filter((e) => e.type === 'payment' && e.billId === entry.billId)
+      .reduce((sum, e) => sum + Math.max(0, roundCurrency(Number(e.amount))), 0);
+  }, [customer.ledger, entry.billId]);
+
+  const handleUpdateLine = (
+    lineId: string,
+    patch: Partial<EditableInvoiceLine>
+  ) => {
+    setLines((prev) =>
+      prev.map((line) => {
+        if (line.lineId !== lineId) return line;
+        const nextUnit = patch.unit !== undefined ? patch.unit : line.unit;
+        const nextType = inferProductTypeFromUnit(nextUnit, line.type);
+        return {
+          ...line,
+          ...patch,
+          unit: nextUnit,
+          type: patch.type ?? nextType,
+        };
+      })
+    );
+  };
+
+  const handleDeleteLine = (lineId: string) => {
+    setLines((prev) => {
+      if (prev.length <= 1) {
+        onNotify('An invoice must contain at least one product');
+        return prev;
+      }
+      return prev.filter((l) => l.lineId !== lineId);
+    });
+  };
+
+  const handleAddFromCatalog = () => {
+    if (!selectedCatalogId) return;
+    const prod = products.find((p) => p.id === selectedCatalogId);
+    if (!prod) return;
+    const defaultUnit = prod.type === 'loose' ? 'kg' : 'pc';
+    setLines((prev) => [
+      ...prev,
+      {
+        lineId: createInvoiceLineId(),
+        productId: prod.id,
+        name: prod.name,
+        type: prod.type,
+        qty: 1,
+        unit: defaultUnit,
+        rate: roundCurrency(prod.price),
+        costPrice: roundCurrency(prod.costPrice),
+      },
+    ]);
+    setSelectedCatalogId('');
+  };
+
+  const handleAddCustomLine = () => {
+    setLines((prev) => [
+      ...prev,
+      {
+        lineId: createInvoiceLineId(),
+        name: '',
+        type: 'packed',
+        qty: 1,
+        unit: 'pc',
+        rate: 0,
+      },
+    ]);
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (saving) return;
+
+    if (lines.length === 0) {
+      onNotify('Add at least one product before saving');
+      return;
+    }
+
+    for (const line of lines) {
+      if (!line.name.trim()) {
+        onNotify('Enter a product name for every line item');
+        return;
+      }
+      if (!Number.isFinite(Number(line.qty)) || Number(line.qty) <= 0) {
+        onNotify(`Enter a valid positive quantity for "${line.name.trim()}"`);
+        return;
+      }
+      if (!Number.isFinite(Number(line.rate)) || Number(line.rate) < 0) {
+        onNotify(`Enter a valid rate for "${line.name.trim()}"`);
+        return;
+      }
+    }
+
+    if (updatedTotal <= 0) {
+      onNotify('Updated invoice Grand Total must be greater than Rs. 0');
+      return;
+    }
+
+    let nextDateIso = entry.date;
+    if (dateDraft.trim()) {
+      const parsed = new Date(dateDraft);
+      if (Number.isNaN(parsed.getTime())) {
+        onNotify('Enter a valid invoice date and time');
+        return;
+      }
+      nextDateIso = parsed.toISOString();
+    }
+
+    setSaving(true);
+    try {
+      const ok = await onSave({
+        customerId: customer.id,
+        entryId: entry.id,
+        editedLines: lines.map((l) => ({
+          ...l,
+          name: l.name.trim(),
+          unit: normalizeInvoiceUnit(l.unit, l.type),
+          qty: Number(l.qty),
+          rate: roundCurrency(Number(l.rate)),
+        })),
+        nextDateIso,
+        nextNote: noteDraft.trim(),
+      });
+      if (ok) {
+        onClose();
+      }
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center bg-slate-950/65 backdrop-blur-xs p-0 sm:p-4"
+      onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="edit-invoice-modal-title"
+    >
+      <form
+        onSubmit={(e) => void handleSubmit(e)}
+        onClick={(e) => e.stopPropagation()}
+        className="w-full sm:max-w-2xl bg-white rounded-t-3xl sm:rounded-2xl shadow-2xl flex flex-col max-h-[94dvh] overflow-hidden"
+      >
+        <div className="p-4 sm:p-5 border-b border-slate-200 flex items-start justify-between gap-3 shrink-0">
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 id="edit-invoice-modal-title" className="text-base sm:text-lg font-bold text-slate-900 flex items-center gap-2">
+                <FileText className="w-4 h-4 text-emerald-700" />
+                <span>Edit Udhar Invoice</span>
+              </h3>
+              {(entry.billId || bill?.id) && (
+                <span className="text-[11px] font-mono font-bold px-2 py-0.5 bg-slate-100 text-slate-700 rounded-md">
+                  Bill #{entry.billId || bill?.id}
+                </span>
+              )}
+            </div>
+            <p className="text-xs text-slate-500 mt-0.5">
+              {customer.name} · Updating items recalculates this bill, digital receipt, PDF &amp; Khata balance.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close invoice editor"
+            className="min-h-[40px] min-w-[40px] -mr-1 -mt-1 flex items-center justify-center rounded-full text-slate-500 hover:bg-slate-100"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4">
+          {entry.editHistory && entry.editHistory.length > 0 && (
+            <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-900 flex items-start gap-2">
+              <History className="w-4 h-4 shrink-0 mt-0.5 text-amber-700" />
+              <div>
+                <span className="font-bold">Previously Edited ({entry.editHistory.length}×)</span>
+                <span className="text-amber-800">
+                  {' '}
+                  · Original recorded bill was Rs. {originalRecordedTotal.toLocaleString()}. Audit history is preserved.
+                </span>
+              </div>
+            </div>
+          )}
+
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between">
+              <h4 className="text-xs font-bold text-slate-700 uppercase tracking-wide">
+                Invoice Products ({lines.length})
+              </h4>
+              <button
+                type="button"
+                onClick={handleAddCustomLine}
+                className="min-h-[34px] px-2.5 py-1 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 text-xs font-bold rounded-lg inline-flex items-center gap-1 transition-colors"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Add Custom Product</span>
+              </button>
+            </div>
+
+            {products.length > 0 && (
+              <div className="flex items-center gap-2 p-2.5 bg-slate-50 border border-slate-200 rounded-xl">
+                <select
+                  aria-label="Select store product to add to invoice"
+                  value={selectedCatalogId}
+                  onChange={(e) => setSelectedCatalogId(e.target.value)}
+                  className="flex-1 min-h-[38px] px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                >
+                  <option value="">Quick-add product from store catalog...</option>
+                  {products.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name} — Rs. {p.price}{p.type === 'loose' ? '/kg' : '/pc'}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  disabled={!selectedCatalogId}
+                  onClick={handleAddFromCatalog}
+                  className="min-h-[38px] px-3 py-1.5 bg-slate-900 hover:bg-slate-800 disabled:opacity-40 text-white text-xs font-bold rounded-lg inline-flex items-center gap-1 shrink-0 transition-colors"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Add</span>
+                </button>
+              </div>
+            )}
+
+            <div className="space-y-2.5">
+              {lines.map((line, index) => {
+                const lineTotal = computeEditableLineTotal(line);
+                const normUnit = normalizeInvoiceUnit(line.unit, line.type);
+                const hasCustomUnit = !INVOICE_UNIT_OPTIONS.some((u) => u.value === normUnit);
+                const rateHint =
+                  normUnit === 'g' || normUnit === 'kg'
+                    ? 'Rate (Rs./kg)'
+                    : `Rate (Rs./${normUnit})`;
+
+                return (
+                  <div
+                    key={line.lineId}
+                    className="p-3 bg-white border border-slate-200 rounded-xl space-y-2.5 shadow-2xs"
+                  >
+                    <div className="flex items-center gap-2">
+                      <span className="text-[11px] font-bold text-slate-400 tabular-nums w-5 shrink-0">
+                        #{index + 1}
+                      </span>
+                      <input
+                        type="text"
+                        aria-label={`Product ${index + 1} name`}
+                        value={line.name}
+                        onChange={(e) => handleUpdateLine(line.lineId, { name: e.target.value })}
+                        placeholder="Product name (e.g. Sugar / Atta)"
+                        className="flex-1 min-h-[40px] px-3 py-1.5 text-sm font-semibold text-slate-900 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteLine(line.lineId)}
+                        disabled={lines.length <= 1}
+                        aria-label={`Delete product ${line.name || `#${index + 1}`}`}
+                        title={
+                          lines.length <= 1
+                            ? 'At least one product must remain on the invoice'
+                            : 'Remove product from invoice'
+                        }
+                        className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg bg-rose-50 hover:bg-rose-100 disabled:opacity-35 text-rose-700 border border-rose-200 transition-colors shrink-0"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-12 gap-2 items-end pl-7">
+                      <div className="col-span-4 sm:col-span-3">
+                        <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                          Qty
+                        </label>
+                        <input
+                          type="number"
+                          inputMode="decimal"
+                          step="any"
+                          min="0.001"
+                          aria-label={`Product ${index + 1} quantity`}
+                          value={line.qty === 0 ? '' : line.qty}
+                          onChange={(e) => {
+                            const val = e.target.value === '' ? 0 : Number(e.target.value);
+                            handleUpdateLine(line.lineId, {
+                              qty: Number.isFinite(val) ? val : 0,
+                            });
+                          }}
+                          className="w-full min-h-[40px] px-2.5 py-1.5 text-sm font-bold tabular-nums border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                        />
+                      </div>
+
+                      <div className="col-span-4 sm:col-span-3">
+                        <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                          Unit
+                        </label>
+                        <select
+                          aria-label={`Product ${index + 1} unit`}
+                          value={normUnit}
+                          onChange={(e) => handleUpdateLine(line.lineId, { unit: e.target.value })}
+                          className="w-full min-h-[40px] px-2 py-1.5 text-sm font-semibold bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                        >
+                          {INVOICE_UNIT_OPTIONS.map((opt) => (
+                            <option key={opt.value} value={opt.value}>
+                              {opt.label}
+                            </option>
+                          ))}
+                          {hasCustomUnit && (
+                            <option value={normUnit}>{normUnit}</option>
+                          )}
+                        </select>
+                      </div>
+
+                      <div className="col-span-4 sm:col-span-3">
+                        <label className="block text-[11px] font-semibold text-slate-500 mb-1 truncate">
+                          {rateHint}
+                        </label>
+                        <input
+                          type="number"
+                          inputMode="numeric"
+                          step="1"
+                          min="0"
+                          aria-label={`Product ${index + 1} rate`}
+                          value={line.rate}
+                          onChange={(e) => {
+                            const val = e.target.value === '' ? 0 : Number(e.target.value);
+                            handleUpdateLine(line.lineId, {
+                              rate: Number.isFinite(val) ? Math.max(0, val) : 0,
+                            });
+                          }}
+                          className="w-full min-h-[40px] px-2.5 py-1.5 text-sm font-bold tabular-nums border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                        />
+                      </div>
+
+                      <div className="col-span-12 sm:col-span-3 flex sm:block items-center justify-between pt-1 sm:pt-0 text-right">
+                        <span className="text-[11px] font-semibold text-slate-500 sm:block">
+                          Line Total
+                        </span>
+                        <span className="text-sm font-extrabold text-slate-900 tabular-nums">
+                          Rs. {lineTotal.toLocaleString()}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label htmlFor="edit-inv-date" className="block text-xs font-semibold text-slate-600 mb-1">
+                Invoice Date &amp; Time
+              </label>
+              <input
+                id="edit-inv-date"
+                type="datetime-local"
+                value={dateDraft}
+                onChange={(e) => setDateDraft(e.target.value)}
+                className="w-full min-h-[42px] px-3 py-2 text-sm tabular-nums border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-600"
+              />
+            </div>
+
+            <div>
+              <label htmlFor="edit-inv-note" className="block text-xs font-semibold text-slate-600 mb-1">
+                Correction / Invoice Note (Optional)
+              </label>
+              <input
+                id="edit-inv-note"
+                type="text"
+                value={noteDraft}
+                onChange={(e) => setNoteDraft(e.target.value)}
+                placeholder="e.g. Adjusted sugar weight or rate"
+                className="w-full min-h-[42px] px-3 py-2 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-600"
+              />
+            </div>
+          </div>
+
+          <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-2xl space-y-1.5 text-xs">
+            <div className="flex items-center justify-between text-slate-600">
+              <span>Previous Invoice Total</span>
+              <span className="font-semibold tabular-nums">Rs. {previousTotal.toLocaleString()}</span>
+            </div>
+            <div className="flex items-center justify-between text-slate-900 text-sm font-extrabold">
+              <span>Updated Invoice Grand Total</span>
+              <span className="tabular-nums text-emerald-800">
+                Rs. {updatedTotal.toLocaleString()}
+              </span>
+            </div>
+            <div className="flex items-center justify-between text-slate-700 pt-1 border-t border-slate-200">
+              <span>Khata Balance Adjustment</span>
+              <span
+                className={`font-bold tabular-nums ${
+                  difference > 0
+                    ? 'text-rose-700'
+                    : difference < 0
+                      ? 'text-emerald-700'
+                      : 'text-slate-600'
+                }`}
+              >
+                {difference === 0
+                  ? 'No change'
+                  : `${difference > 0 ? '+' : '-'} Rs. ${Math.abs(difference).toLocaleString()}`}
+              </span>
+            </div>
+            {linkedPaidForBill > 0 && (
+              <div className="flex items-center justify-between text-emerald-700">
+                <span>Existing Payment on This Bill (Preserved)</span>
+                <span className="font-bold tabular-nums">Rs. {linkedPaidForBill.toLocaleString()}</span>
+              </div>
+            )}
+            <div className="flex items-center justify-between text-slate-800 font-bold">
+              <span>New Projected Customer Balance</span>
+              <span
+                className={`tabular-nums ${
+                  projectedBalance > 0
+                    ? 'text-rose-700'
+                    : projectedBalance < 0
+                      ? 'text-emerald-700'
+                      : 'text-slate-700'
+                }`}
+              >
+                {formatBalanceSummary(projectedBalance)}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <div className="p-4 sm:p-5 border-t border-slate-200 bg-white grid grid-cols-2 gap-2.5 shrink-0">
+          <button
+            type="button"
+            disabled={saving}
+            onClick={onClose}
+            className="min-h-[46px] px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 text-sm font-semibold rounded-xl transition-colors"
+          >
+            Cancel
+          </button>
+          <button
+            type="submit"
+            disabled={saving || updatedTotal <= 0}
+            className="min-h-[46px] px-4 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-sm font-bold rounded-xl inline-flex items-center justify-center gap-2 transition-colors shadow-xs"
+          >
+            <Save className="w-4 h-4" />
+            <span>{saving ? 'Updating Receipt...' : 'Save Updated Invoice'}</span>
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+};

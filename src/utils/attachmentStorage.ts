@@ -122,6 +122,48 @@ export async function saveAttachmentNonOverwriting(
   }
 }
 
+export async function upsertAutoReceiptAttachment(
+  attachment: LedgerAttachment
+): Promise<LedgerAttachment> {
+  if (!attachment || !attachment.id || !attachment.customerId || !attachment.transactionId) {
+    throw new Error('Attachment requires id, customerId, and transactionId');
+  }
+  if (attachment.type !== 'AUTO_RECEIPT') {
+    throw new Error('Only AUTO_RECEIPT attachments can be regenerated in-place');
+  }
+
+  if (!hasIndexedDb()) {
+    const existing = memoryFallbackStore.get(attachment.id);
+    if (existing && existing.type === 'MANUAL_UDHAR_BILL') {
+      return existing;
+    }
+    memoryFallbackStore.set(attachment.id, attachment);
+    return attachment;
+  }
+
+  const db = await openAttachmentsDb();
+  try {
+    return await new Promise<LedgerAttachment>((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, 'readwrite');
+      const store = tx.objectStore(STORE_NAME);
+      const getByIdReq = store.get(attachment.id);
+      getByIdReq.onsuccess = () => {
+        const existing = getByIdReq.result as LedgerAttachment | undefined;
+        if (existing && existing.type === 'MANUAL_UDHAR_BILL') {
+          resolve(existing);
+          return;
+        }
+        const putReq = store.put(attachment);
+        putReq.onsuccess = () => resolve(attachment);
+        putReq.onerror = () => reject(putReq.error || new Error('Unable to update receipt attachment'));
+      };
+      getByIdReq.onerror = () => reject(getByIdReq.error || new Error('Failed to inspect receipt attachment'));
+    });
+  } finally {
+    db.close();
+  }
+}
+
 export async function markAttachmentsSyncStatus(
   ids: string[],
   syncStatus: 'pending' | 'synced' | 'failed'
@@ -151,6 +193,26 @@ export async function markAttachmentsSyncStatus(
       }
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error || new Error('Failed to update attachment sync status'));
+    });
+  } finally {
+    db.close();
+  }
+}
+
+export async function deleteAttachmentById(id: string): Promise<void> {
+  if (!id) return;
+  if (!hasIndexedDb()) {
+    memoryFallbackStore.delete(id);
+    return;
+  }
+
+  const db = await openAttachmentsDb();
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, 'readwrite');
+      tx.objectStore(STORE_NAME).delete(id);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error || new Error('Failed to remove attachment'));
     });
   } finally {
     db.close();

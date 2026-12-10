@@ -30,6 +30,10 @@ interface ReceiptBridgeNative {
     jobName: string;
     pageCount?: number;
   }) => Promise<{ started?: boolean }>;
+  saveBackupFile?: (opts: {
+    fileName: string;
+    jsonContent: string;
+  }) => Promise<{ saved?: boolean; cancelled?: boolean; uri?: string }>;
 }
 
 function getReceiptBridgePlugin(): ReceiptBridgeNative | null {
@@ -125,6 +129,37 @@ function resolvePaymentSummary(bill: Bill): {
   return { modeBadge: 'UDHAR (KHATA)', paidAmount: paid, remainingUdhar: remaining };
 }
 
+export function resolveReceiptPreviousKhataBalance(
+  customer: Customer | null,
+  bill: Bill
+): number | null {
+  if (!customer || !bill?.id) return null;
+  const acc = computeCustomerAccounting(customer);
+  if (acc.computedLedger.length === 0) return null;
+
+  // Match computeLedgerAccounting chronological sort: oldest first (ts asc, array index desc)
+  const chrono = acc.computedLedger
+    .map((entry, idx) => {
+      const parsed = Date.parse(entry.date);
+      return {
+        entry,
+        idx,
+        ts: Number.isNaN(parsed) ? 0 : parsed,
+      };
+    })
+    .sort((a, b) => {
+      if (a.ts !== b.ts) return a.ts - b.ts;
+      return b.idx - a.idx;
+    });
+
+  const billEntryIdx = chrono.findIndex(
+    (item) => item.entry.billId === bill.id || item.entry.id === bill.id
+  );
+  if (billEntryIdx === -1) return null;
+  if (billEntryIdx === 0) return 0;
+  return chrono[billEntryIdx - 1].entry.runningNetBalance;
+}
+
 export function generateReceiptCanvasData(params: {
   shopName: string;
   bill: Bill;
@@ -137,8 +172,12 @@ export function generateReceiptCanvasData(params: {
   const contentW = width - padX * 2;
   const acc = customer ? computeCustomerAccounting(customer) : null;
   const payment = resolvePaymentSummary(bill);
+  const isUdharReceipt = bill.paymentMode === 'Udhar' || payment.remainingUdhar > 0;
+  const previousKhataBalance = isUdharReceipt
+    ? resolveReceiptPreviousKhataBalance(customer, bill)
+    : null;
 
-  // Measure layout using a scratch canvas before sizing final canvas dynamically
+  // Measure layout using a scratch canvas with exact draw fonts before sizing canvas
   const scratch = document.createElement('canvas');
   scratch.width = width;
   scratch.height = 100;
@@ -147,31 +186,113 @@ export function generateReceiptCanvasData(params: {
     throw new Error('Canvas 2D context unavailable for receipt generation');
   }
 
-  mctx.font = '600 22px "Plus Jakarta Sans", Arial, sans-serif';
-  const shopLines = wrapTextLines(mctx, displayShop.toUpperCase(), contentW - 40);
+  mctx.font = '800 30px "Plus Jakarta Sans", Arial, sans-serif';
+  const shopLines = wrapTextLines(mctx, displayShop.toUpperCase(), contentW - 32);
 
   mctx.font = '600 20px "Plus Jakarta Sans", Arial, sans-serif';
   const itemLayouts = bill.items.map((item) => {
     const nameLines = wrapTextLines(mctx, item.name, 295);
-    const rowHeight = Math.max(46, nameLines.length * 26 + 18);
+    const rowHeight = Math.max(44, nameLines.length * 26 + 14);
     return { item, nameLines, rowHeight };
   });
 
+  // Compute exact Y positions deterministically so long receipts never clip or overflow
+  const headerStartY = 52;
+  const shopLineStep = 36;
+  const subtitleY = headerStartY + shopLines.length * shopLineStep + 2;
+  const topDividerY = subtitleY + 24;
+  const metaY = topDividerY + 26;
+  const metaBoxH = customer?.phone ? 116 : 90;
+  const tableHeaderY = metaY + metaBoxH + 24;
+  const tableHeaderH = 40;
+  const itemsStartY = tableHeaderY + tableHeaderH + 4;
   const itemsTotalHeight = itemLayouts.reduce((sum, row) => sum + row.rowHeight, 0);
-  const headerHeight = 112 + shopLines.length * 34;
-  const metaHeight = customer?.phone ? 156 : 126;
-  const tableHeaderHeight = 46;
-  const summaryLinesCount =
-    1 +
-    (payment.paidAmount > 0 ? 1 : 0) +
-    (payment.remainingUdhar > 0 ? 1 : 0) +
-    (acc ? 1 : 0);
-  const summaryHeight = 44 + summaryLinesCount * 38;
-  const footerHeight = 96;
-  const totalHeight = Math.max(
-    520,
-    headerHeight + metaHeight + tableHeaderHeight + itemsTotalHeight + summaryHeight + footerHeight
-  );
+  const postItemsY = itemsStartY + itemsTotalHeight;
+  const summaryDividerY = postItemsY + 14;
+  const grandTotalY = summaryDividerY + 38;
+
+  interface SummaryRow {
+    label: string;
+    value: string;
+    labelColor: string;
+    valueColor: string;
+    labelFont: string;
+    valueFont: string;
+  }
+
+  const summaryRows: SummaryRow[] = [];
+  if (payment.paidAmount > 0) {
+    summaryRows.push({
+      label: 'Amount Paid',
+      value: `Rs. ${payment.paidAmount.toLocaleString()}`,
+      labelColor: '#047857',
+      valueColor: '#047857',
+      labelFont: '700 18px "Plus Jakarta Sans", Arial, sans-serif',
+      valueFont: '700 19px "JetBrains Mono", monospace',
+    });
+  }
+  if (payment.remainingUdhar > 0) {
+    summaryRows.push({
+      label: 'Remaining Udhar (Added to Khata)',
+      value: `Rs. ${payment.remainingUdhar.toLocaleString()}`,
+      labelColor: '#be123c',
+      valueColor: '#be123c',
+      labelFont: '700 18px "Plus Jakarta Sans", Arial, sans-serif',
+      valueFont: '700 19px "JetBrains Mono", monospace',
+    });
+  }
+  if (previousKhataBalance !== null) {
+    const prevLabel =
+      previousKhataBalance < 0
+        ? 'Previous Khata Balance (Advance)'
+        : 'Previous Khata Balance';
+    const prevColor =
+      previousKhataBalance > 0
+        ? '#be123c'
+        : previousKhataBalance < 0
+          ? '#047857'
+          : '#475569';
+    summaryRows.push({
+      label: prevLabel,
+      value: formatPlainRupees(previousKhataBalance),
+      labelColor: '#475569',
+      valueColor: prevColor,
+      labelFont: '600 18px "Plus Jakarta Sans", Arial, sans-serif',
+      valueFont: '700 19px "JetBrains Mono", monospace',
+    });
+  }
+  if (acc) {
+    const statusLabel =
+      acc.status === 'DEBIT'
+        ? 'Updated Khata Balance (Udhar)'
+        : acc.status === 'CREDIT'
+          ? 'Updated Khata Balance (Advance)'
+          : 'Updated Khata Balance (Settled)';
+    const statusColor =
+      acc.status === 'DEBIT'
+        ? '#be123c'
+        : acc.status === 'CREDIT'
+          ? '#047857'
+          : '#475569';
+    summaryRows.push({
+      label: statusLabel,
+      value: formatPlainRupees(acc.netBalance),
+      labelColor: '#1e293b',
+      valueColor: statusColor,
+      labelFont: '700 18px "Plus Jakarta Sans", Arial, sans-serif',
+      valueFont: '800 20px "JetBrains Mono", monospace',
+    });
+  }
+
+  const summaryRuleY = summaryRows.length > 0 ? grandTotalY + 18 : grandTotalY;
+  const firstSummaryRowY = summaryRows.length > 0 ? summaryRuleY + 32 : grandTotalY;
+  const summaryRowStep = 34;
+  const bottomDividerY =
+    summaryRows.length > 0
+      ? firstSummaryRowY + (summaryRows.length - 1) * summaryRowStep + 22
+      : grandTotalY + 26;
+  const footerY = bottomDividerY + 36;
+  const totalHeight = Math.max(520, footerY + 54);
 
   const canvas = document.createElement('canvas');
   canvas.width = width;
@@ -181,7 +302,9 @@ export function generateReceiptCanvasData(params: {
     throw new Error('Unable to allocate receipt canvas');
   }
 
-  // Crisp paper background
+  ctx.direction = 'ltr';
+
+  // Crisp traditional paper background
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, width, totalHeight);
 
@@ -189,192 +312,168 @@ export function generateReceiptCanvasData(params: {
   ctx.fillStyle = '#047857';
   ctx.fillRect(0, 0, width, 16);
 
-  // Outer subtle border
+  // Subtle paper border
   ctx.strokeStyle = '#e2e8f0';
   ctx.lineWidth = 2;
   ctx.strokeRect(1, 1, width - 2, totalHeight - 2);
 
-  let y = 52;
-
   // Store Header
+  let y = headerStartY;
   ctx.fillStyle = '#0f172a';
   ctx.font = '800 30px "Plus Jakarta Sans", Arial, sans-serif';
   ctx.textAlign = 'center';
   for (const line of shopLines) {
     ctx.fillText(line, width / 2, y);
-    y += 34;
+    y += shopLineStep;
   }
 
   ctx.fillStyle = '#64748b';
-  ctx.font = '600 17px "Plus Jakarta Sans", Arial, sans-serif';
-  ctx.fillText('DIGITAL BILL RECEIPT · KHATAPOS', width / 2, y + 2);
-  y += 28;
+  ctx.font = '600 16px "Plus Jakarta Sans", Arial, sans-serif';
+  ctx.fillText('DIGITAL BILL RECEIPT · KHATAPOS', width / 2, subtitleY);
 
-  drawDashedDivider(ctx, padX, width - padX, y);
-  y += 28;
+  drawDashedDivider(ctx, padX, width - padX, topDividerY);
 
-  // Invoice Metadata Card
+  // Customer Information Box (Preserved strictly unchanged)
   ctx.fillStyle = '#f8fafc';
-  const metaBoxH = customer?.phone ? 116 : 90;
-  ctx.fillRect(padX, y, contentW, metaBoxH);
+  ctx.fillRect(padX, metaY, contentW, metaBoxH);
   ctx.strokeStyle = '#e2e8f0';
   ctx.lineWidth = 1.5;
-  ctx.strokeRect(padX, y, contentW, metaBoxH);
+  ctx.strokeRect(padX, metaY, contentW, metaBoxH);
 
   // Bill # & Payment badge
   ctx.textAlign = 'left';
   ctx.fillStyle = '#0f172a';
   ctx.font = '700 20px "JetBrains Mono", monospace';
-  ctx.fillText(`BILL #${bill.id}`, padX + 18, y + 34);
+  ctx.fillText(`BILL #${bill.id}`, padX + 18, metaY + 34);
 
   ctx.textAlign = 'right';
-  ctx.fillStyle =
-    payment.remainingUdhar > 0
-      ? '#be123c'
-      : '#047857';
+  ctx.fillStyle = payment.remainingUdhar > 0 ? '#be123c' : '#047857';
   ctx.font = '700 17px "Plus Jakarta Sans", Arial, sans-serif';
-  ctx.fillText(payment.modeBadge, width - padX - 18, y + 33);
+  ctx.fillText(payment.modeBadge, width - padX - 18, metaY + 33);
 
   // Customer & Date
   ctx.textAlign = 'left';
   ctx.fillStyle = '#334155';
   ctx.font = '600 19px "Plus Jakarta Sans", Arial, sans-serif';
   const safeCust = (bill.customerName || 'Walk-in Customer').slice(0, 28);
-  ctx.fillText(`Customer: ${safeCust}`, padX + 18, y + 68);
+  ctx.fillText(`Customer: ${safeCust}`, padX + 18, metaY + 68);
 
   ctx.textAlign = 'right';
   ctx.fillStyle = '#64748b';
   ctx.font = '500 17px "JetBrains Mono", monospace';
-  ctx.fillText(formatDate(bill.date) || bill.date.slice(0, 16), width - padX - 18, y + 68);
+  ctx.fillText(formatDate(bill.date) || bill.date.slice(0, 16), width - padX - 18, metaY + 68);
 
   if (customer?.phone) {
     ctx.textAlign = 'left';
     ctx.fillStyle = '#64748b';
     ctx.font = '500 16px "JetBrains Mono", monospace';
-    ctx.fillText(`Phone: ${customer.phone}`, padX + 18, y + 98);
+    ctx.fillText(`Phone: ${customer.phone}`, padX + 18, metaY + 98);
   }
 
-  y += metaBoxH + 26;
+  // Paper-receipt Product Table Header
+  ctx.fillStyle = '#f8fafc';
+  ctx.fillRect(padX, tableHeaderY, contentW, tableHeaderH);
+  ctx.strokeStyle = '#cbd5e1';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(padX, tableHeaderY);
+  ctx.lineTo(width - padX, tableHeaderY);
+  ctx.moveTo(padX, tableHeaderY + tableHeaderH);
+  ctx.lineTo(width - padX, tableHeaderY + tableHeaderH);
+  ctx.stroke();
 
-  // Item Table Header
-  ctx.fillStyle = '#f1f5f9';
-  ctx.fillRect(padX, y, contentW, 40);
-  ctx.fillStyle = '#475569';
+  ctx.fillStyle = '#334155';
   ctx.font = '700 16px "Plus Jakarta Sans", Arial, sans-serif';
   ctx.textAlign = 'left';
-  ctx.fillText('PRODUCT', padX + 12, y + 26);
+  ctx.fillText('PRODUCT', padX + 10, tableHeaderY + 26);
   ctx.textAlign = 'right';
-  ctx.fillText('QTY', padX + 435, y + 26);
-  ctx.fillText('RATE', padX + 545, y + 26);
-  ctx.fillText('TOTAL', width - padX - 12, y + 26);
-  y += 46;
+  ctx.fillText('QTY', padX + 435, tableHeaderY + 26);
+  ctx.fillText('RATE', padX + 545, tableHeaderY + 26);
+  ctx.fillText('TOTAL', width - padX - 10, tableHeaderY + 26);
 
-  // Item Rows
+  // Compact Paper-Style Product Rows
+  let rowY = itemsStartY;
   for (let idx = 0; idx < itemLayouts.length; idx += 1) {
     const { item, nameLines, rowHeight } = itemLayouts[idx];
     if (idx % 2 === 1) {
       ctx.fillStyle = '#f8fafc';
-      ctx.fillRect(padX, y - 4, contentW, rowHeight);
+      ctx.fillRect(padX, rowY, contentW, rowHeight);
     }
 
     ctx.textAlign = 'left';
     ctx.fillStyle = '#0f172a';
-    ctx.font = '600 19px "Plus Jakarta Sans", Arial, sans-serif';
-    let textY = y + 24;
+    ctx.font = '600 20px "Plus Jakarta Sans", Arial, sans-serif';
+    let textY = rowY + 27;
     for (const line of nameLines) {
-      ctx.fillText(line, padX + 12, textY);
-      textY += 25;
+      ctx.fillText(line, padX + 10, textY);
+      textY += 26;
     }
 
     ctx.textAlign = 'right';
     ctx.fillStyle = '#475569';
     ctx.font = '500 18px "JetBrains Mono", monospace';
-    ctx.fillText(String(item.qtyLabel || '-'), padX + 435, y + 25);
-    ctx.fillText(`${Math.round(item.rate || 0)}`, padX + 545, y + 25);
+    ctx.fillText(String(item.qtyLabel || '-'), padX + 435, rowY + 27);
+    ctx.fillText(`${Math.round(item.rate || 0)}`, padX + 545, rowY + 27);
 
     ctx.fillStyle = '#0f172a';
-    ctx.font = '700 19px "JetBrains Mono", monospace';
-    ctx.fillText(`Rs.${Math.round(item.total).toLocaleString()}`, width - padX - 12, y + 25);
+    ctx.font = '700 20px "JetBrains Mono", monospace';
+    ctx.fillText(`Rs.${Math.round(item.total).toLocaleString()}`, width - padX - 10, rowY + 27);
 
-    y += rowHeight;
+    // Subtle row separator hairline for clear visual alignment across long receipts
+    ctx.strokeStyle = '#f1f5f9';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(padX, rowY + rowHeight);
+    ctx.lineTo(width - padX, rowY + rowHeight);
+    ctx.stroke();
+
+    rowY += rowHeight;
   }
 
-  y += 10;
-  drawDashedDivider(ctx, padX, width - padX, y, '#94a3b8');
-  y += 28;
+  // Open Paper Financial Summary (No heavy nested card box)
+  drawDashedDivider(ctx, padX, width - padX, summaryDividerY, '#94a3b8');
 
-  // Totals Summary Box
-  ctx.fillStyle = '#f8fafc';
-  const sumBoxH = summaryLinesCount * 38 + 24;
-  ctx.fillRect(padX, y, contentW, sumBoxH);
-  ctx.strokeStyle = '#cbd5e1';
-  ctx.lineWidth = 1.5;
-  ctx.strokeRect(padX, y, contentW, sumBoxH);
-
-  let sy = y + 36;
   ctx.textAlign = 'left';
   ctx.fillStyle = '#0f172a';
   ctx.font = '800 24px "Plus Jakarta Sans", Arial, sans-serif';
-  ctx.fillText('GRAND TOTAL', padX + 18, sy);
+  ctx.fillText('GRAND TOTAL', padX + 10, grandTotalY);
   ctx.textAlign = 'right';
   ctx.font = '800 26px "JetBrains Mono", monospace';
-  ctx.fillText(`Rs. ${Math.round(bill.total).toLocaleString()}`, width - padX - 18, sy);
-  sy += 38;
+  ctx.fillText(`Rs. ${Math.round(bill.total).toLocaleString()}`, width - padX - 10, grandTotalY);
 
-  if (payment.paidAmount > 0) {
-    ctx.textAlign = 'left';
-    ctx.fillStyle = '#047857';
-    ctx.font = '700 19px "Plus Jakarta Sans", Arial, sans-serif';
-    ctx.fillText('Amount Paid', padX + 18, sy);
-    ctx.textAlign = 'right';
-    ctx.font = '700 20px "JetBrains Mono", monospace';
-    ctx.fillText(`Rs. ${payment.paidAmount.toLocaleString()}`, width - padX - 18, sy);
-    sy += 38;
+  if (summaryRows.length > 0) {
+    ctx.strokeStyle = '#e2e8f0';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(padX + 10, summaryRuleY);
+    ctx.lineTo(width - padX - 10, summaryRuleY);
+    ctx.stroke();
+
+    let sy = firstSummaryRowY;
+    for (const row of summaryRows) {
+      ctx.textAlign = 'left';
+      ctx.fillStyle = row.labelColor;
+      ctx.font = row.labelFont;
+      ctx.fillText(row.label, padX + 10, sy);
+
+      ctx.textAlign = 'right';
+      ctx.fillStyle = row.valueColor;
+      ctx.font = row.valueFont;
+      ctx.fillText(row.value, width - padX - 10, sy);
+      sy += summaryRowStep;
+    }
   }
 
-  if (payment.remainingUdhar > 0) {
-    ctx.textAlign = 'left';
-    ctx.fillStyle = '#be123c';
-    ctx.font = '700 19px "Plus Jakarta Sans", Arial, sans-serif';
-    ctx.fillText('Remaining Udhar (Added to Khata)', padX + 18, sy);
-    ctx.textAlign = 'right';
-    ctx.font = '700 20px "JetBrains Mono", monospace';
-    ctx.fillText(`Rs. ${payment.remainingUdhar.toLocaleString()}`, width - padX - 18, sy);
-    sy += 38;
-  }
-
-  if (acc) {
-    ctx.textAlign = 'left';
-    ctx.fillStyle = '#334155';
-    ctx.font = '700 18px "Plus Jakarta Sans", Arial, sans-serif';
-    const statusLabel =
-      acc.status === 'DEBIT'
-        ? 'Updated Khata Balance (Udhar)'
-        : acc.status === 'CREDIT'
-          ? 'Updated Khata Balance (Advance)'
-          : 'Updated Khata Balance (Settled)';
-    ctx.fillText(statusLabel, padX + 18, sy);
-    ctx.textAlign = 'right';
-    ctx.fillStyle =
-      acc.status === 'DEBIT'
-        ? '#be123c'
-        : acc.status === 'CREDIT'
-          ? '#047857'
-          : '#475569';
-    ctx.font = '800 20px "JetBrains Mono", monospace';
-    ctx.fillText(formatPlainRupees(acc.netBalance), width - padX - 18, sy);
-  }
-
-  y += sumBoxH + 34;
+  drawDashedDivider(ctx, padX, width - padX, bottomDividerY, '#cbd5e1');
 
   // Footer
   ctx.textAlign = 'center';
-  ctx.fillStyle = '#64748b';
+  ctx.fillStyle = '#475569';
   ctx.font = '600 17px "Plus Jakarta Sans", Arial, sans-serif';
-  ctx.fillText('Thank you for your business!', width / 2, y);
+  ctx.fillText('Thank you for your business!', width / 2, footerY);
   ctx.fillStyle = '#94a3b8';
   ctx.font = '500 14px "Plus Jakarta Sans", Arial, sans-serif';
-  ctx.fillText('Verified Digital Invoice · KhataPOS', width / 2, y + 24);
+  ctx.fillText('Verified Digital Invoice · KhataPOS', width / 2, footerY + 24);
 
   const dataUrl = canvas.toDataURL('image/jpeg', 0.91);
   return {
@@ -423,10 +522,70 @@ export function triggerBlobDownload(blob: Blob, fileName: string): void {
   const a = document.createElement('a');
   a.href = url;
   a.download = fileName;
+  a.style.display = 'none';
   document.body.appendChild(a);
   a.click();
   a.remove();
   window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+}
+
+interface SaveFilePickerWindow extends Window {
+  showSaveFilePicker?: (options?: {
+    suggestedName?: string;
+    types?: { description?: string; accept: Record<string, string[]> }[];
+  }) => Promise<{
+    createWritable: () => Promise<{
+      write: (data: Blob | string) => Promise<void>;
+      close: () => Promise<void>;
+    }>;
+  }>;
+}
+
+export async function saveBackupJsonFile(params: {
+  jsonContent: string;
+  fileName: string;
+}): Promise<'native' | 'picker' | 'download' | 'cancelled'> {
+  const bridge = getReceiptBridgePlugin();
+  if (bridge && typeof bridge.saveBackupFile === 'function') {
+    const res = await bridge.saveBackupFile({
+      fileName: params.fileName,
+      jsonContent: params.jsonContent,
+    });
+    if (res?.cancelled) return 'cancelled';
+    if (res?.saved) return 'native';
+  }
+
+  const blob = new Blob([params.jsonContent], { type: 'application/json' });
+
+  if (typeof window !== 'undefined') {
+    const pickerWin = window as SaveFilePickerWindow;
+    if (typeof pickerWin.showSaveFilePicker === 'function') {
+      try {
+        const handle = await pickerWin.showSaveFilePicker({
+          suggestedName: params.fileName,
+          types: [
+            {
+              description: 'KhataPOS JSON Backup',
+              accept: { 'application/json': ['.json'] },
+            },
+          ],
+        });
+        const writable = await handle.createWritable();
+        await writable.write(blob);
+        await writable.close();
+        return 'picker';
+      } catch (err) {
+        if (err instanceof Error && err.name === 'AbortError') {
+          return 'cancelled';
+        }
+        // Cross-origin iframes (e.g. preview frames) block showSaveFilePicker with SecurityError;
+        // fall through cleanly to standard browser file download.
+      }
+    }
+  }
+
+  triggerBlobDownload(blob, params.fileName);
+  return 'download';
 }
 
 export async function shareImageOrPdfArtifact(params: {

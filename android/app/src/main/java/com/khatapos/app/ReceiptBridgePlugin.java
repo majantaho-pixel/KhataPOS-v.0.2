@@ -1,5 +1,6 @@
 package com.khatapos.app;
 
+import android.app.Activity;
 import android.content.ClipData;
 import android.content.Context;
 import android.content.Intent;
@@ -21,15 +22,19 @@ import android.print.PrintDocumentInfo;
 import android.print.PrintManager;
 import android.print.pdf.PrintedPdfDocument;
 import android.util.Base64;
+import androidx.activity.result.ActivityResult;
 import androidx.core.content.FileProvider;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 
 @CapacitorPlugin(name = "ReceiptBridge")
 public class ReceiptBridgePlugin extends Plugin {
@@ -375,5 +380,68 @@ public class ReceiptBridgePlugin extends Plugin {
                 call.reject("Unable to start PDF print dialog: " + ex.getMessage());
             }
         });
+    }
+
+    @PluginMethod
+    public void saveBackupFile(PluginCall call) {
+        String rawFileName = call.getString("fileName", "khatapos-backup.json");
+        String jsonContent = call.getString("jsonContent");
+
+        if (getActivity() == null) {
+            call.reject("Activity unavailable");
+            return;
+        }
+        if (jsonContent == null || jsonContent.trim().isEmpty()) {
+            call.reject("Empty backup payload");
+            return;
+        }
+
+        String safeName = sanitizeFileName(rawFileName, "khatapos-backup.json");
+        if (!safeName.toLowerCase().endsWith(".json")) {
+            safeName = safeName + ".json";
+        }
+
+        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("application/json");
+        intent.putExtra(Intent.EXTRA_TITLE, safeName);
+
+        try {
+            startActivityForResult(call, intent, "handleSaveBackupResult");
+        } catch (Exception ex) {
+            call.reject("Unable to open folder picker: " + ex.getMessage());
+        }
+    }
+
+    @ActivityCallback
+    private void handleSaveBackupResult(PluginCall call, ActivityResult result) {
+        if (call == null) {
+            return;
+        }
+        if (result.getResultCode() != Activity.RESULT_OK || result.getData() == null || result.getData().getData() == null) {
+            JSObject ret = new JSObject();
+            ret.put("saved", false);
+            ret.put("cancelled", true);
+            call.resolve(ret);
+            return;
+        }
+
+        Uri uri = result.getData().getData();
+        String jsonContent = call.getString("jsonContent", "");
+        try (OutputStream out = getContext().getContentResolver().openOutputStream(uri, "wt")) {
+            if (out == null) {
+                call.reject("Unable to open selected backup destination");
+                return;
+            }
+            out.write(jsonContent.getBytes(StandardCharsets.UTF_8));
+            out.flush();
+
+            JSObject ret = new JSObject();
+            ret.put("saved", true);
+            ret.put("uri", uri.toString());
+            call.resolve(ret);
+        } catch (IOException | SecurityException ex) {
+            call.reject("Failed to write backup file: " + ex.getMessage());
+        }
     }
 }

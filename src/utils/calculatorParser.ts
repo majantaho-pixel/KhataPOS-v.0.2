@@ -151,6 +151,18 @@ function tokenizeExpression(expr: string): { ok: true; tokens: CalcToken[] } | {
   return { ok: true, tokens };
 }
 
+export function isIncompleteCalculatorExpression(expr: string): boolean {
+  const clean = normalizeCalcInput(expr);
+  if (!clean) return false;
+  const tokRes = tokenizeExpression(clean);
+  if (tokRes.ok) return false;
+  return (
+    tokRes.error === 'Incomplete expression' ||
+    tokRes.error === 'Incomplete bracket expression' ||
+    tokRes.error === 'Unclosed bracket "("'
+  );
+}
+
 interface TermResult {
   value: number;
   isPercentTerm: boolean;

@@ -46,8 +46,11 @@ import {
 } from './data/defaultData';
 import {
   computeCustomerAccounting,
+  deleteCustomerLedgerEntry,
   roundCurrency,
   roundWeightKg,
+  updateCustomerLedgerEntry,
+  type LedgerEntryUpdateInput,
 } from './utils/ledgerAccounting';
 import {
   clearCustomerKhataRemote,
@@ -65,14 +68,21 @@ import {
 import { mirrorStoreSummaryToFirestore, testFirestoreConnection } from './lib/firebase';
 import {
   clearAllAttachmentsStorage,
+  deleteAttachmentById,
   deleteAttachmentsForCustomer,
   getAllAttachments,
   getAttachmentById,
   markAttachmentsSyncStatus,
   saveAttachmentNonOverwriting,
+  upsertAutoReceiptAttachment,
   type CompressedUploadResult,
 } from './utils/attachmentStorage';
-import { generateReceiptCanvasData } from './utils/receiptGenerator';
+import {
+  applyEditedInvoiceUpdate,
+  buildBillSnapshotForLedgerEntry,
+  type EditableInvoiceLine,
+} from './utils/invoiceEditor';
+import { generateReceiptCanvasData, saveBackupJsonFile } from './utils/receiptGenerator';
 import {
   isBiometricPromptActive,
   isSecurityConfigured,
@@ -91,6 +101,12 @@ import { CartPanel } from './components/CartPanel';
 import { ReceiptModal } from './components/ReceiptModal';
 import { RateListModal } from './components/RateListModal';
 import { AttachmentPreviewModal } from './components/AttachmentPreviewModal';
+import { AppUpdateModal } from './components/AppUpdateModal';
+import {
+  checkForAppUpdate,
+  startNativeOtaDeltaUpdate,
+  type UpdateCheckResult,
+} from './utils/appUpdater';
 import { KhataView } from './components/KhataView';
 import { StockView, type NewShipmentInput } from './components/StockView';
 import { RecordsView } from './components/RecordsView';
@@ -189,6 +205,10 @@ export default function App() {
     subScreen?: SettingsSubScreen;
   } | null>(null);
   const [calculatorOpen, setCalculatorOpen] = useState<boolean>(false);
+  const [autoUpdateLaunchResult, setAutoUpdateLaunchResult] = useState<UpdateCheckResult | null>(null);
+  const startupAutoUpdateCheckedRef = useRef<boolean>(false);
+  const cartLengthRef = useRef<number>(0);
+  cartLengthRef.current = cart.length;
   const [protectedWorkflow, setProtectedWorkflow] = useState<ProtectedWorkflow>(null);
   const authProofRef = useRef<VerifiedActionProof | null>(null);
   const lastBackgroundAtRef = useRef<number | null>(null);
@@ -283,6 +303,47 @@ export default function App() {
       active = false;
     };
   }, [state.cloudServerUrl]);
+
+  // Silent one-time Auto Update check from main source on native Android app launch
+  useEffect(() => {
+    if (showSplash || (isAppLocked && securityConfigured)) return;
+    if (simulatedOffline || browserOffline) return;
+    if (startupAutoUpdateCheckedRef.current) return;
+    startupAutoUpdateCheckedRef.current = true;
+
+    let cancelled = false;
+    void (async () => {
+      try {
+        const result = await checkForAppUpdate();
+        if (cancelled) return;
+        if (
+          result.installedInfo.isNativeAndroid &&
+          result.installedInfo.nativePluginAvailable &&
+          result.updateAvailable
+        ) {
+          if (result.updateKind === 'ota_delta' && result.otaManifest) {
+            if (cartLengthRef.current === 0) {
+              const otaRes = await startNativeOtaDeltaUpdate(
+                result.otaManifest,
+                result.bundleZipAsset
+              );
+              if (!cancelled && otaRes.applied) {
+                showToast('App updated in background');
+              }
+            }
+          } else if (result.updateKind === 'native_apk' && result.apkAsset) {
+            setAutoUpdateLaunchResult(result);
+          }
+        }
+      } catch {
+        // Silent background check never blocks or interrupts offline/POS usage
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [showSplash, isAppLocked, securityConfigured, simulatedOffline, browserOffline, showToast]);
 
   const executeCloudSync = useCallback(
     async (targetState?: KiranaAppState, showSuccessToast = false): Promise<KiranaAppState> => {
@@ -993,6 +1054,239 @@ export default function App() {
     showToast(`Manual Udhar bill Rs. ${cleanAmt.toLocaleString()} saved`);
   };
 
+  const syncLinkedBillPaidAmount = (
+    bills: Bill[],
+    customers: Customer[],
+    billId?: string
+  ): Bill[] => {
+    const cleanBillId = String(billId || '').trim();
+    if (!cleanBillId) return bills;
+    const totalLedgerPaid = customers.reduce((sum, cust) => {
+      return (
+        sum +
+        (cust.ledger || []).reduce((cSum, entry) => {
+          if (entry?.type === 'payment' && entry.billId === cleanBillId) {
+            return cSum + Math.max(0, roundCurrency(Number(entry.amount)));
+          }
+          return cSum;
+        }, 0)
+      );
+    }, 0);
+    let changed = false;
+    const updatedBills = bills.map((b) => {
+      if (b.id !== cleanBillId) return b;
+      const nextPaid = Math.min(Math.max(0, roundCurrency(Number(b.total))), totalLedgerPaid);
+      if (b.paidAmount === nextPaid) return b;
+      changed = true;
+      return { ...b, paidAmount: nextPaid };
+    });
+    return changed ? updatedBills : bills;
+  };
+
+  const handleUpdateKhataTransaction = (
+    customerId: string,
+    entryId: string,
+    updates: LedgerEntryUpdateInput
+  ) => {
+    if (updates.amount !== undefined) {
+      const cleanAmt = roundCurrency(Number(updates.amount));
+      if (!Number.isFinite(Number(updates.amount)) || cleanAmt <= 0) {
+        showToast('Enter a valid positive transaction amount');
+        return;
+      }
+    }
+
+    const current = stateRef.current;
+    let found = false;
+    let previousEntry: LedgerEntry | null = null;
+    let updatedEntry: LedgerEntry | null = null;
+
+    const nextCustomers = current.customers.map((c) => {
+      if (c.id !== customerId) return c;
+      previousEntry = (c.ledger || []).find((e) => e.id === entryId) || null;
+      const result = updateCustomerLedgerEntry(c.ledger || [], entryId, updates);
+      if (!result.found) return c;
+      found = true;
+      updatedEntry = result.updatedEntry;
+      return {
+        ...c,
+        balance: result.accounting.netBalance,
+        ledger: result.nextLedger,
+      };
+    });
+
+    if (!found) {
+      showToast('Transaction not found');
+      return;
+    }
+
+    let nextBills = current.bills;
+    const linkedBillId =
+      (updatedEntry as LedgerEntry | null)?.billId || (previousEntry as LedgerEntry | null)?.billId;
+    const touchesPayment =
+      (updatedEntry as LedgerEntry | null)?.type === 'payment' ||
+      (previousEntry as LedgerEntry | null)?.type === 'payment';
+    if (linkedBillId && touchesPayment) {
+      nextBills = syncLinkedBillPaidAmount(current.bills, nextCustomers, linkedBillId);
+    }
+
+    persistState({ ...current, customers: nextCustomers, bills: nextBills }, true);
+    showToast('Transaction updated');
+  };
+
+  const handleUpdateKhataUdharInvoice = async (params: {
+    customerId: string;
+    entryId: string;
+    editedLines: EditableInvoiceLine[];
+    nextDateIso?: string;
+    nextNote?: string;
+  }): Promise<boolean> => {
+    const current = stateRef.current;
+    const result = applyEditedInvoiceUpdate({
+      customers: current.customers,
+      bills: current.bills,
+      products: current.products,
+      customerId: params.customerId,
+      entryId: params.entryId,
+      editedLines: params.editedLines,
+      nextDateIso: params.nextDateIso,
+      nextNote: params.nextNote,
+    });
+
+    if (!result.ok || !result.updatedCustomer || !result.updatedBill || !result.updatedEntry) {
+      showToast(result.error || 'Unable to save updated invoice');
+      return false;
+    }
+
+    const updatedEntry = result.updatedEntry;
+    const updatedBill = result.updatedBill;
+    const updatedCustomer = result.updatedCustomer;
+
+    let regeneratedAttachment: LedgerAttachment | null = null;
+    if (
+      updatedEntry.entrySource !== 'manual_udhar' &&
+      updatedEntry.attachmentId &&
+      updatedEntry.attachmentType !== 'MANUAL_UDHAR_BILL'
+    ) {
+      try {
+        const artifact = generateReceiptCanvasData({
+          shopName: current.shopName || '',
+          bill: updatedBill,
+          customer: updatedCustomer,
+        });
+        regeneratedAttachment = {
+          id: updatedEntry.attachmentId,
+          customerId: updatedCustomer.id,
+          transactionId: updatedEntry.id,
+          billId: updatedBill.id,
+          type: 'AUTO_RECEIPT',
+          mimeType: artifact.mimeType,
+          dataUrl: artifact.dataUrl,
+          width: artifact.width,
+          height: artifact.height,
+          createdAt: new Date().toISOString(),
+          syncStatus: 'pending',
+        };
+      } catch {
+        // ReceiptModal remains able to render dynamically from updated Bill & Customer
+      }
+    }
+
+    if (regeneratedAttachment) {
+      const savedAtt = await upsertAutoReceiptAttachment(regeneratedAttachment);
+      setAttachmentMap((prev) => ({ ...prev, [savedAtt.id]: savedAtt }));
+      setPreviewAttachmentState((prev) =>
+        prev && prev.attachment.id === savedAtt.id
+          ? {
+              ...prev,
+              attachment: savedAtt,
+              amountLabel: `Rs. ${updatedEntry.amount.toLocaleString()}`,
+            }
+          : prev
+      );
+    }
+
+    setActiveReceipt((prev) => (prev && prev.id === updatedBill.id ? updatedBill : prev));
+
+    persistState(
+      {
+        ...current,
+        customers: result.nextCustomers,
+        bills: result.nextBills,
+      },
+      true
+    );
+
+    const diffLabel =
+      result.difference === 0
+        ? 'No balance change'
+        : `${result.difference > 0 ? '+' : '-'}Rs. ${Math.abs(result.difference).toLocaleString()}`;
+    showToast(`Invoice updated (Rs. ${result.newTotal.toLocaleString()} · ${diffLabel})`);
+    return true;
+  };
+
+  const handleOpenKhataBillReceipt = (customerId: string, entry: LedgerEntry) => {
+    const customer = stateRef.current.customers.find((c) => c.id === customerId);
+    if (!customer) return;
+    const matchedBill = entry.billId
+      ? stateRef.current.bills.find((b) => b.id === entry.billId) || null
+      : null;
+    const snapshot = buildBillSnapshotForLedgerEntry({
+      bill: matchedBill,
+      customer,
+      entry,
+      products: stateRef.current.products,
+    });
+    setActiveReceipt(snapshot);
+  };
+
+  const handleDeleteKhataTransaction = (customerId: string, entryId: string) => {
+    const current = stateRef.current;
+    let removedEntry: LedgerEntry | null = null;
+
+    const nextCustomers = current.customers.map((c) => {
+      if (c.id !== customerId) return c;
+      const result = deleteCustomerLedgerEntry(c.ledger || [], entryId);
+      if (!result.found) return c;
+      removedEntry = result.removedEntry;
+      return {
+        ...c,
+        balance: result.accounting.netBalance,
+        ledger: result.nextLedger,
+      };
+    });
+
+    if (!removedEntry) {
+      showToast('Transaction not found');
+      return;
+    }
+
+    const deleted = removedEntry as LedgerEntry;
+    let nextBills = current.bills;
+    if (deleted.billId && deleted.type === 'payment') {
+      nextBills = syncLinkedBillPaidAmount(current.bills, nextCustomers, deleted.billId);
+    }
+
+    if (deleted.attachmentId) {
+      const attId = deleted.attachmentId;
+      const stillReferenced = nextCustomers.some((c) =>
+        (c.ledger || []).some((e) => e.attachmentId === attId)
+      );
+      if (!stillReferenced) {
+        void deleteAttachmentById(attId);
+        setAttachmentMap((prev) => {
+          if (!prev[attId]) return prev;
+          const next = { ...prev };
+          delete next[attId];
+          return next;
+        });
+      }
+    }
+
+    persistState({ ...current, customers: nextCustomers, bills: nextBills }, true);
+    showToast('Transaction deleted');
+  };
+
   const handleOpenAttachmentPreview = async (params: {
     attachmentId: string;
     title: string;
@@ -1332,18 +1626,21 @@ export default function App() {
     saveToLocal(updated);
   };
 
-  const handleDownloadBackup = () => {
-    const { security: _omitSec, syncSecret: _omitSecret, ...safeExport } = stateRef.current;
-    const blob = new Blob([JSON.stringify(safeExport, null, 2)], {
-      type: 'application/json',
-    });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `khatapos-backup-${new Date().toISOString().slice(0, 10)}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-    showToast('Backup JSON downloaded');
+  const handleDownloadBackup = async () => {
+    try {
+      const { security: _omitSec, syncSecret: _omitSecret, ...safeExport } = stateRef.current;
+      const jsonContent = JSON.stringify(safeExport, null, 2);
+      const fileName = `khatapos-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      const result = await saveBackupJsonFile({ jsonContent, fileName });
+      if (result === 'cancelled') return;
+      showToast(
+        result === 'native' || result === 'picker'
+          ? 'Backup JSON saved to selected folder'
+          : 'Backup JSON downloaded'
+      );
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Unable to save backup JSON');
+    }
   };
 
   const handleRestoreBackup = (parsed: KiranaAppState) => {
@@ -1727,6 +2024,8 @@ export default function App() {
           <KhataView
             shopName={shopName}
             customers={state.customers}
+            products={state.products}
+            bills={state.bills}
             sharingPreference={state.sharingPreference || 'whatsapp'}
             customShareTemplate={state.customShareTemplate || ''}
             offline={offline}
@@ -1738,6 +2037,10 @@ export default function App() {
             onOpenNewCustomer={() => setNewCustomerContext('khata')}
             onReceivePayment={handleReceivePayment}
             onSaveManualUdhar={handleSaveManualUdhar}
+            onUpdateTransaction={handleUpdateKhataTransaction}
+            onUpdateUdharInvoice={handleUpdateKhataUdharInvoice}
+            onOpenBillReceipt={handleOpenKhataBillReceipt}
+            onDeleteTransaction={handleDeleteKhataTransaction}
             onOpenAttachmentPreview={handleOpenAttachmentPreview}
             onUpdateCustomer={handleUpdateCustomer}
             onRequestDeleteCustomer={handleRequestDeleteCustomer}
@@ -1778,6 +2081,7 @@ export default function App() {
           ) : (
             <StockView
               products={state.products}
+              bills={state.bills}
               stockLots={state.stockLots || []}
               securityConfigured={securityConfigured}
               onOpenSecuritySetup={() => handleSelectNavTab('settings', 'security')}
@@ -2187,6 +2491,15 @@ export default function App() {
               }
             }
           }}
+        />
+      )}
+
+      {/* Automatic Main-Source Update Modal (triggered silently on Android when a newer build is released) */}
+      {autoUpdateLaunchResult && !showSplash && !(isAppLocked && securityConfigured) && (
+        <AppUpdateModal
+          initialCheckResult={autoUpdateLaunchResult}
+          onClose={() => setAutoUpdateLaunchResult(null)}
+          onNotify={showToast}
         />
       )}
 

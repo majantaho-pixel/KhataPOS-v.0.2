@@ -3,14 +3,45 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { AddressInfo } from 'node:net';
-import { computeLedgerAccounting, roundCurrency, roundWeightKg } from '../src/utils/ledgerAccounting.ts';
+import {
+  computeLedgerAccounting,
+  deleteCustomerLedgerEntry,
+  getCustomerLatestTransactionInfo,
+  roundCurrency,
+  roundWeightKg,
+  sortCustomersByLatestTransaction,
+  updateCustomerLedgerEntry,
+} from '../src/utils/ledgerAccounting.ts';
+import {
+  evaluateCalculatorExpression,
+  isIncompleteCalculatorExpression,
+} from '../src/utils/calculatorParser.ts';
+import { resolveReceiptPreviousKhataBalance } from '../src/utils/receiptGenerator.ts';
+import {
+  evaluateUpdateStatus,
+  formatApkFileSize,
+  isValidOtaManifest,
+  parseReleaseVersionMetadata,
+  pickApkReleaseAsset,
+  planOtaDeltaDiff,
+} from '../src/utils/appUpdater.ts';
 import { normalizeKiranaState, validateBackupData, createEmptyStoreState } from '../src/data/defaultData.ts';
 import {
   saveAttachmentNonOverwriting,
   saveRestoredAttachmentsBatch,
+  upsertAutoReceiptAttachment,
   getAllAttachments,
+  getAttachmentById,
   clearAllAttachmentsStorage,
+  deleteAttachmentById,
 } from '../src/utils/attachmentStorage.ts';
+import {
+  applyEditedInvoiceUpdate,
+  buildBillSnapshotForLedgerEntry,
+  buildEditableInvoiceLines,
+  computeEditableLineTotal,
+  createInvoiceLineId,
+} from '../src/utils/invoiceEditor.ts';
 import {
   assertStrictCloudReady,
   readLocalServerConfig,
@@ -1394,6 +1425,700 @@ async function runTests(): Promise<void> {
         await authCtx.dbProvider.close();
         fs.rmSync(authTempDir, { recursive: true, force: true });
       }
+    });
+
+    await test('Receipt previous Khata balance resolves chronologically prior ledger balance without altering math', () => {
+      const customerWithHistory: Customer = {
+        id: 'c_hist',
+        name: 'Bilal',
+        phone: '03001234567',
+        portalCode: 'CUS-9001',
+        balance: 1800,
+        // Ledger is stored newest-first just like App.tsx checkout does
+        ledger: [
+          { id: 'l_b3', type: 'bill', date: '2026-12-10T12:00:00Z', amount: 500, billId: 'B-1003' },
+          { id: 'p_b2', type: 'payment', date: '2026-12-10T11:00:00Z', amount: 200, billId: 'B-1002' },
+          { id: 'l_b2', type: 'bill', date: '2026-12-10T11:00:00Z', amount: 1000, billId: 'B-1002' },
+          { id: 'l_b1', type: 'bill', date: '2026-12-10T10:00:00Z', amount: 500, billId: 'B-1001' },
+        ],
+      };
+
+      const bill1: Bill = { id: 'B-1001', date: '2026-12-10T10:00:00Z', customerId: 'c_hist', customerName: 'Bilal', total: 500, paymentMode: 'Udhar', paidAmount: 0, items: [] };
+      const bill2: Bill = { id: 'B-1002', date: '2026-12-10T11:00:00Z', customerId: 'c_hist', customerName: 'Bilal', total: 1000, paymentMode: 'Udhar', paidAmount: 200, items: [] };
+      const bill3: Bill = { id: 'B-1003', date: '2026-12-10T12:00:00Z', customerId: 'c_hist', customerName: 'Bilal', total: 500, paymentMode: 'Udhar', paidAmount: 0, items: [] };
+      const missingBill: Bill = { id: 'B-9999', date: '2026-12-10T13:00:00Z', customerId: 'c_hist', customerName: 'Bilal', total: 300, paymentMode: 'Udhar', paidAmount: 0, items: [] };
+
+      assert.equal(resolveReceiptPreviousKhataBalance(customerWithHistory, bill1), 0);
+      assert.equal(resolveReceiptPreviousKhataBalance(customerWithHistory, bill2), 500);
+      assert.equal(resolveReceiptPreviousKhataBalance(customerWithHistory, bill3), 1300);
+      assert.equal(resolveReceiptPreviousKhataBalance(customerWithHistory, missingBill), null);
+      assert.equal(resolveReceiptPreviousKhataBalance(null, bill2), null);
+    });
+
+    await test('Calculator handles incomplete expressions gracefully while supporting completion and exact evaluation', () => {
+      for (const partial of ['250 +', '500 ×', '1000 ÷', '(500 +', '100 + 50 ×']) {
+        assert.equal(isIncompleteCalculatorExpression(partial), true, `${partial} should be marked incomplete`);
+        const evalPartial = evaluateCalculatorExpression(partial);
+        assert.equal(evalPartial.ok, false);
+      }
+
+      assert.equal(isIncompleteCalculatorExpression('250 + 50'), false);
+      const calcCases: [string, number][] = [
+        ['250 + 50', 300],
+        ['500 × 3', 1500],
+        ['1000 ÷ 4', 250],
+        ['(500 + 100) × 2', 1200],
+        ['1000 − 15%', 850],
+      ];
+      for (const [expr, expected] of calcCases) {
+        const res = evaluateCalculatorExpression(expr);
+        assert.equal(res.ok, true, `${expr} should evaluate cleanly`);
+        if (res.ok) assert.equal(res.value, expected);
+      }
+
+      const divZero = evaluateCalculatorExpression('100 ÷ 0');
+      assert.equal(divZero.ok, false);
+      if (!divZero.ok) assert.equal(divZero.error, 'Cannot divide by zero');
+    });
+
+    await test('Khata customers sort by latest transaction descending and Stock products sort by highest selling first', () => {
+      const custOlder: Customer = {
+        id: 'c_old',
+        name: 'Ahsan',
+        phone: '',
+        portalCode: 'CUS-1',
+        balance: 200,
+        ledger: [{ id: 't1', type: 'bill', date: '2026-12-08T09:00:00Z', amount: 200 }],
+      };
+      const custEmpty: Customer = {
+        id: 'c_empty',
+        name: 'Zaid',
+        phone: '',
+        portalCode: 'CUS-2',
+        balance: 0,
+        ledger: [],
+      };
+      const custNewest: Customer = {
+        id: 'c_new',
+        name: 'Usman',
+        phone: '',
+        portalCode: 'CUS-3',
+        balance: 0,
+        ledger: [
+          { id: 't2', type: 'bill', date: '2026-12-07T09:00:00Z', amount: 500 },
+          { id: 't3', type: 'payment', date: '2026-12-10T15:30:00Z', amount: 500 },
+        ],
+      };
+
+      const sortedCusts = sortCustomersByLatestTransaction([custEmpty, custOlder, custNewest]);
+      assert.deepEqual(sortedCusts.map((c) => c.id), ['c_new', 'c_old', 'c_empty']);
+      assert.equal(getCustomerLatestTransactionInfo(custNewest).latestDateIso, '2026-12-10T15:30:00Z');
+      assert.equal(getCustomerLatestTransactionInfo(custEmpty).latestDateIso, null);
+
+      const prodLow: Product = { id: 'p_low', name: 'Atta', type: 'loose', price: 140, costPrice: 120, stock: 50, lowLimit: 5 };
+      const prodTop: Product = { id: 'p_top', name: 'Sugar', type: 'loose', price: 160, costPrice: 140, stock: 40, lowLimit: 5 };
+      const prodZero: Product = { id: 'p_zero', name: 'Soap', type: 'packed', price: 100, costPrice: 80, stock: 20, lowLimit: 5 };
+      const sampleBills: Bill[] = [
+        { id: 'B-1', date: '2026-12-10T10:00:00Z', customerName: 'Walk-in', total: 160, paymentMode: 'Cash', items: [{ productId: 'p_top', name: 'Sugar', qty: 1, qtyLabel: '1 kg', rate: 160, total: 160 }] },
+        { id: 'B-2', date: '2026-12-10T11:00:00Z', customerName: 'Walk-in', total: 300, paymentMode: 'Cash', items: [{ productId: 'p_top', name: 'Sugar', qty: 1, qtyLabel: '1 kg', rate: 160, total: 160 }, { productId: 'p_low', name: 'Atta', qty: 1, qtyLabel: '1 kg', rate: 140, total: 140 }] },
+      ];
+      const sortedStock = sortPosProducts([prodZero, prodLow, prodTop], sampleBills, 'best_selling');
+      assert.deepEqual(sortedStock.map((p) => p.id), ['p_top', 'p_low', 'p_zero']);
+    });
+
+    await test('App updater accurately compares GitHub Release semver, build numbers, and APK timestamps', () => {
+      const apkAsset = {
+        id: 7001,
+        name: 'KhataPOS.apk',
+        browser_download_url: 'https://github.com/majantaho-pixel/KhataPOS/releases/download/latest-apk/KhataPOS.apk',
+        size: 8_400_000,
+        updated_at: '2026-12-10T12:00:00Z',
+      };
+      assert.equal(formatApkFileSize(8_400_000), '8.0 MB');
+      assert.equal(pickApkReleaseAsset([apkAsset])?.id, 7001);
+
+      const metaCi = parseReleaseVersionMetadata({
+        tag_name: 'latest-apk',
+        name: 'KhataPOS Android APK v1.0.15',
+        body: 'Version: `v1.0.15` (Build `15`)',
+      });
+      assert.deepEqual(metaCi.semver, [1, 0, 15]);
+      assert.equal(metaCi.buildNumber, 15);
+
+      const installedOld = {
+        isNativeAndroid: true,
+        nativePluginAvailable: true,
+        packageName: 'com.khatapos.app',
+        versionName: '1.0.10',
+        versionCode: 10,
+        lastUpdateTime: Date.parse('2026-12-09T10:00:00Z'),
+        canRequestPackageInstalls: true,
+        installedAssetId: null,
+        signingCertSha256: 'AABBCC112233...',
+      };
+      const needsUpdate = evaluateUpdateStatus({
+        repo: 'majantaho-pixel/KhataPOS',
+        installed: installedOld,
+        release: {
+          tag_name: 'latest-apk',
+          name: 'KhataPOS Android APK v1.0.15',
+          body: 'Build `15`',
+          assets: [apkAsset],
+        },
+      });
+      assert.equal(needsUpdate.updateAvailable, true);
+
+      const nonHigherVersionCode = evaluateUpdateStatus({
+        repo: 'majantaho-pixel/KhataPOS',
+        installed: installedOld,
+        release: {
+          tag_name: 'latest-apk',
+          name: 'KhataPOS Android APK v1.0.99',
+          body: 'Build `10`',
+          assets: [apkAsset],
+        },
+      });
+      assert.equal(nonHigherVersionCode.updateAvailable, false);
+      assert.equal(nonHigherVersionCode.reason, 'App is already up to date.');
+
+      const installedCurrent = {
+        ...installedOld,
+        versionName: '1.0.15',
+        versionCode: 15,
+        lastUpdateTime: Date.parse('2026-12-10T12:05:00Z'),
+      };
+      const upToDate = evaluateUpdateStatus({
+        repo: 'majantaho-pixel/KhataPOS',
+        installed: installedCurrent,
+        release: {
+          tag_name: 'latest-apk',
+          name: 'KhataPOS Android APK v1.0.15',
+          body: 'Build `15`',
+          assets: [apkAsset],
+        },
+      });
+      assert.equal(upToDate.updateAvailable, false);
+      assert.equal(upToDate.reason, 'App is already up to date.');
+
+      const sameAssetInstalled = evaluateUpdateStatus({
+        repo: 'majantaho-pixel/KhataPOS',
+        installed: { ...installedOld, installedAssetId: 7001 },
+        release: {
+          tag_name: 'latest-apk',
+          name: 'KhataPOS Android APK (Latest)',
+          assets: [apkAsset],
+        },
+      });
+      assert.equal(sameAssetInstalled.updateAvailable, false);
+      assert.equal(sameAssetInstalled.reason, 'App is already up to date.');
+    });
+
+    await test('Editing and deleting Khata ledger transactions recalculates balances, preserves attachments, and cleans orphaned attachments', async () => {
+      const initialLedger = [
+        {
+          id: 'tx_p1',
+          type: 'payment' as const,
+          date: '2026-12-09T10:00:00Z',
+          amount: 400,
+          note: 'Partial cash',
+        },
+        {
+          id: 'tx_b1',
+          type: 'bill' as const,
+          date: '2026-12-08T10:00:00Z',
+          amount: 1000,
+          entrySource: 'manual_udhar' as const,
+          attachmentId: 'att_del_test',
+          note: 'Manual Udhar bill',
+        },
+      ];
+
+      // Initial: 1000 - 400 = 600 DEBIT
+      assert.equal(computeLedgerAccounting(initialLedger).netBalance, 600);
+
+      // Edit payment amount from 400 -> 1200 and update note/date => flips to 200 CREDIT
+      const editedRes = updateCustomerLedgerEntry(initialLedger, 'tx_p1', {
+        amount: 1200,
+        note: 'Full settlement + advance',
+        date: '2026-12-10T09:00:00Z',
+      });
+      assert.equal(editedRes.found, true);
+      assert.equal(editedRes.accounting.netBalance, -200);
+      assert.equal(editedRes.accounting.status, 'CREDIT');
+      assert.equal(editedRes.updatedEntry?.note, 'Full settlement + advance');
+      assert.equal(editedRes.updatedEntry?.date, '2026-12-10T09:00:00.000Z');
+      // Computed running balance on chronological entry matches final balance
+      assert.equal(editedRes.accounting.computedLedger[0].runningNetBalance, -200);
+
+      // Edit manual Udhar type -> payment or update amount keeping attachmentId intact
+      const editedBillRes = updateCustomerLedgerEntry(editedRes.nextLedger, 'tx_b1', {
+        amount: 1500,
+        note: 'Corrected parchee total',
+      });
+      assert.equal(editedBillRes.accounting.netBalance, 300);
+      assert.equal(editedBillRes.updatedEntry?.attachmentId, 'att_del_test');
+
+      // Delete the manual Udhar bill entry and verify balance & attachment cleanup
+      await clearAllAttachmentsStorage();
+      await saveAttachmentNonOverwriting({
+        id: 'att_del_test',
+        customerId: 'c_del',
+        transactionId: 'tx_b1',
+        type: 'MANUAL_UDHAR_BILL',
+        mimeType: 'image/jpeg',
+        dataUrl: SAMPLE_JPEG_DATA_URL,
+        width: 1,
+        height: 1,
+        createdAt: '2026-12-08T10:00:00Z',
+        syncStatus: 'pending',
+      });
+      assert.equal((await getAllAttachments()).length, 1);
+
+      const deletedRes = deleteCustomerLedgerEntry(editedBillRes.nextLedger, 'tx_b1');
+      assert.equal(deletedRes.found, true);
+      assert.equal(deletedRes.removedEntry?.id, 'tx_b1');
+      assert.equal(deletedRes.nextLedger.length, 1);
+      assert.equal(deletedRes.accounting.netBalance, -1200);
+      assert.equal(deletedRes.accounting.status, 'CREDIT');
+
+      await deleteAttachmentById('att_del_test');
+      assert.equal((await getAllAttachments()).length, 0);
+    });
+
+    await test('Editing original Udhar invoice covers qty/rate/delete/add, partial payment preservation, difference sync, idempotency, and receipt regeneration', async () => {
+      const products: Product[] = [
+        { id: 'p_sugar', name: 'Sugar', type: 'loose', price: 180, costPrice: 150, stock: 50, lowLimit: 5 },
+        { id: 'p_tea', name: 'Tapal Danedar', type: 'packed', price: 350, costPrice: 310, stock: 20, lowLimit: 3 },
+        { id: 'p_oil', name: 'Cooking Oil', type: 'packed', price: 540, costPrice: 490, stock: 15, lowLimit: 3 },
+      ];
+
+      // Initial POS Udhar Bill #B-501: Sugar 2 kg @ 180 (360) + Tapal 1 pc @ 350 (350) + Bread 1 pc @ 180 (180) = Rs. 890
+      // With partial cash payment at checkout Rs. 200 -> customer owes Rs. 690 DEBIT
+      const billId = 'B-501';
+      const billEntryId = 'l_501';
+      const payEntryId = 'p_501';
+      const initialBills: Bill[] = [
+        {
+          id: billId,
+          date: '2026-12-09T10:00:00.000Z',
+          paymentMode: 'Udhar',
+          customerName: 'Usman Tariq',
+          customerId: 'c_501',
+          total: 890,
+          paidAmount: 200,
+          totalProfit: 100,
+          status: 'completed',
+          items: [
+            { productId: 'p_sugar', name: 'Sugar', type: 'loose', qty: 2, qtyLabel: '2 kg', rate: 180, costPrice: 150, total: 360, profit: 60 },
+            { productId: 'p_tea', name: 'Tapal Danedar', type: 'packed', qty: 1, qtyLabel: '1 pc', rate: 350, costPrice: 310, total: 350, profit: 40 },
+            { name: 'Bread', type: 'packed', qty: 1, qtyLabel: '1 pc', rate: 180, costPrice: 160, total: 180, profit: 20 },
+          ],
+        },
+      ];
+      const initialCustomers: Customer[] = [
+        {
+          id: 'c_501',
+          name: 'Usman Tariq',
+          phone: '03001112233',
+          balance: 690,
+          portalCode: 'USM-5010',
+          ledger: [
+            {
+              id: payEntryId,
+              type: 'payment',
+              date: '2026-12-09T10:00:00.000Z',
+              amount: 200,
+              billId,
+              entrySource: 'payment',
+              note: 'Cash paid with Bill #B-501',
+            },
+            {
+              id: billEntryId,
+              type: 'bill',
+              date: '2026-12-09T10:00:00.000Z',
+              amount: 890,
+              billId,
+              entrySource: 'pos_bill',
+              attachmentId: 'att_l_501',
+              attachmentType: 'AUTO_RECEIPT',
+              items: [
+                { name: 'Sugar', qtyLabel: '2 kg', total: 360 },
+                { name: 'Tapal Danedar', qtyLabel: '1 pc', total: 350 },
+                { name: 'Bread', qtyLabel: '1 pc', total: 180 },
+              ],
+            },
+          ],
+        },
+      ];
+
+      // Scenario 1 & 2: Change qty & rate (Sugar 1.5 kg @ 180 = 270; Tapal @ 338 = 338; keep Bread = 180 -> 788)
+      const lines = buildEditableInvoiceLines({
+        bill: initialBills[0],
+        entry: initialCustomers[0].ledger[1],
+        products,
+      });
+      assert.equal(lines.length, 3);
+      assert.equal(lines[0].qty, 2);
+      assert.equal(lines[0].unit, 'kg');
+
+      const step1Lines = [
+        { ...lines[0], qty: 1.5 }, // 1.5 * 180 = 270
+        { ...lines[1], rate: 338 }, // 1 * 338 = 338
+        lines[2], // 180
+      ];
+      const res1 = applyEditedInvoiceUpdate({
+        customers: initialCustomers,
+        bills: initialBills,
+        products,
+        customerId: 'c_501',
+        entryId: billEntryId,
+        editedLines: step1Lines,
+        nextNote: 'Adjusted sugar & tea rate',
+      });
+      assert.equal(res1.ok, true);
+      assert.equal(res1.previousTotal, 890);
+      assert.equal(res1.newTotal, 788);
+      assert.equal(res1.difference, -102);
+      assert.equal(res1.updatedCustomer?.balance, 588); // 690 - 102 = 588!
+      // Existing payment row MUST remain completely untouched
+      assert.equal(res1.updatedCustomer?.ledger.length, 2);
+      assert.equal(res1.updatedCustomer?.ledger[0].id, payEntryId);
+      assert.equal(res1.updatedCustomer?.ledger[0].amount, 200);
+      assert.equal(res1.updatedBill?.paidAmount, 200);
+      assert.equal(res1.updatedEntry?.editHistory?.length, 1);
+      assert.equal(res1.updatedEntry?.editHistory?.[0].originalTotal, 890);
+      assert.equal(res1.updatedEntry?.editHistory?.[0].originalItems?.length, 3);
+
+      // Scenario 3 & 4: Delete Bread & add loose Cooking Oil 500 g @ 520/kg (260) -> 270 + 338 + 260 = 868 (diff from 890 = -22)
+      const step2Lines = [
+        step1Lines[0],
+        step1Lines[1],
+        {
+          lineId: createInvoiceLineId(),
+          productId: 'p_oil',
+          name: 'Cooking Oil',
+          type: 'loose' as const,
+          qty: 500,
+          unit: 'g',
+          rate: 520,
+          costPrice: 480,
+        },
+      ];
+      assert.equal(computeEditableLineTotal(step2Lines[2]), 260);
+
+      const res2 = applyEditedInvoiceUpdate({
+        customers: res1.nextCustomers,
+        bills: res1.nextBills,
+        products,
+        customerId: 'c_501',
+        entryId: billEntryId,
+        editedLines: step2Lines,
+      });
+      assert.equal(res2.ok, true);
+      assert.equal(res2.newTotal, 868);
+      // Total customer balance vs original 690: Rs. 868 - Rs. 200 = Rs. 668 (exact Rs. 22 lower than 690!)
+      assert.equal(res2.updatedCustomer?.balance, 668);
+      assert.equal(res2.updatedEntry?.editHistory?.length, 2);
+      assert.equal(res2.updatedBill?.items[2].qtyLabel, '500 g');
+      assert.equal(res2.updatedBill?.items[2].total, 260);
+      assert.equal(
+        resolveReceiptPreviousKhataBalance(res2.updatedCustomer!, res2.updatedBill!),
+        0
+      );
+
+      // Scenario 7: Idempotent re-save with identical lines must produce 0 difference & identical balance
+      const resRepeat = applyEditedInvoiceUpdate({
+        customers: res2.nextCustomers,
+        bills: res2.nextBills,
+        products,
+        customerId: 'c_501',
+        entryId: billEntryId,
+        editedLines: step2Lines,
+      });
+      assert.equal(resRepeat.ok, true);
+      assert.equal(resRepeat.difference, 0);
+      assert.equal(resRepeat.updatedCustomer?.balance, 668);
+
+      // Scenario 6: Regenerated AUTO_RECEIPT replaces old AUTO_RECEIPT while MANUAL_UDHAR_BILL remains immutable
+      await clearAllAttachmentsStorage();
+      await saveAttachmentNonOverwriting({
+        id: 'att_l_501',
+        customerId: 'c_501',
+        transactionId: billEntryId,
+        billId,
+        type: 'AUTO_RECEIPT',
+        mimeType: 'image/jpeg',
+        dataUrl: SAMPLE_JPEG_DATA_URL,
+        width: 100,
+        height: 200,
+        createdAt: '2026-12-09T10:00:00Z',
+        syncStatus: 'synced',
+      });
+      const updatedDataUrl = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAPUPDATED==';
+      await upsertAutoReceiptAttachment({
+        id: 'att_l_501',
+        customerId: 'c_501',
+        transactionId: billEntryId,
+        billId,
+        type: 'AUTO_RECEIPT',
+        mimeType: 'image/jpeg',
+        dataUrl: updatedDataUrl,
+        width: 760,
+        height: 980,
+        createdAt: '2026-12-10T10:00:00Z',
+        syncStatus: 'pending',
+      });
+      const refreshedAtt = await getAttachmentById('att_l_501');
+      assert.equal(refreshedAtt?.dataUrl, updatedDataUrl);
+      assert.equal(refreshedAtt?.syncStatus, 'pending');
+
+      // Legacy entry without a Bill object reconstructs clean snapshot for ReceiptModal/PDF
+      const legacyEntrySnapshot = buildBillSnapshotForLedgerEntry({
+        bill: null,
+        customer: res2.updatedCustomer!,
+        entry: {
+          id: 'legacy_99',
+          type: 'bill',
+          date: '2026-12-01T08:00:00Z',
+          amount: 450,
+          items: [{ name: 'Chini', qtyLabel: '2.5 kg', total: 450 }],
+        },
+        products,
+      });
+      assert.equal(legacyEntrySnapshot.total, 450);
+      assert.equal(legacyEntrySnapshot.items[0].rate, 180);
+
+      // Server SQLite attachment sync updates existing AUTO_RECEIPT without duplicating rows,
+      // while keeping MANUAL_UDHAR_BILL immutable
+      const serverSyncCustRes = await fetch(`${baseUrl}/api/sync`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Idempotency-Key': 'inv_att_sync_1' },
+        body: JSON.stringify({
+          shopName: 'Invoice Edit Store',
+          customers: res2.nextCustomers,
+          bills: res2.nextBills,
+        }),
+      });
+      assert.equal(serverSyncCustRes.status, 200);
+      const invStoreMeta = await serverSyncCustRes.json();
+
+      const uploadV1 = await fetch(`${baseUrl}/api/attachments/sync`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Store-Id': invStoreMeta.storeId,
+          Authorization: `Bearer ${invStoreMeta.syncSecret}`,
+        },
+        body: JSON.stringify({
+          attachments: [
+            {
+              id: 'att_l_501',
+              customerId: 'c_501',
+              transactionId: billEntryId,
+              billId,
+              type: 'AUTO_RECEIPT',
+              mimeType: 'image/jpeg',
+              dataUrl: SAMPLE_JPEG_DATA_URL,
+              width: 100,
+              height: 200,
+              createdAt: '2026-12-09T10:00:00Z',
+            },
+          ],
+        }),
+      });
+      assert.equal(uploadV1.status, 200);
+
+      const uploadV2 = await fetch(`${baseUrl}/api/attachments/sync`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Store-Id': invStoreMeta.storeId,
+          Authorization: `Bearer ${invStoreMeta.syncSecret}`,
+        },
+        body: JSON.stringify({
+          attachments: [
+            {
+              id: 'att_l_501',
+              customerId: 'c_501',
+              transactionId: billEntryId,
+              billId,
+              type: 'AUTO_RECEIPT',
+              mimeType: 'image/jpeg',
+              dataUrl: 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAA==',
+              width: 760,
+              height: 980,
+              createdAt: '2026-12-10T10:00:00Z',
+            },
+          ],
+        }),
+      });
+      assert.equal(uploadV2.status, 200);
+      const uploadV2Body = await uploadV2.json();
+      assert.deepEqual(uploadV2Body.syncedIds, ['att_l_501']);
+
+      const fetchedServerAtt = await fetch(`${baseUrl}/api/attachments/att_l_501`, {
+        headers: {
+          'X-Store-Id': invStoreMeta.storeId,
+          Authorization: `Bearer ${invStoreMeta.syncSecret}`,
+        },
+      });
+      assert.equal(fetchedServerAtt.status, 200);
+      const serverAttJson = await fetchedServerAtt.json();
+      assert.equal(serverAttJson.attachment.width, 760);
+      assert.equal(serverAttJson.attachment.height, 980);
+    });
+
+    await test('Settings uses Auto Update and AppUpdateModal omits repository link button', async () => {
+      const settingsSrc = fs.readFileSync(
+        path.resolve(process.cwd(), 'src/components/SettingsView.tsx'),
+        'utf8'
+      );
+      const modalSrc = fs.readFileSync(
+        path.resolve(process.cwd(), 'src/components/AppUpdateModal.tsx'),
+        'utf8'
+      );
+      assert.ok(settingsSrc.includes('Auto Update'));
+      assert.equal(settingsSrc.includes('>App Update<'), false);
+      assert.equal(modalSrc.includes('View Release on GitHub'), false);
+      assert.equal(modalSrc.includes('releaseUrl'), false);
+      assert.ok(modalSrc.includes('Auto Update'));
+      assert.ok(modalSrc.includes('startDownloadAndInstall(result)'));
+    });
+
+    await test('Incremental OTA delta updater selects changed files only, reuses unchanged assets locally, and avoids full APK downloads', async () => {
+      const shaA = 'a'.repeat(64);
+      const shaB = 'b'.repeat(64);
+      const shaBNew = 'c'.repeat(64);
+      const shaNew = 'd'.repeat(64);
+
+      const sampleFiles = [
+        { path: 'index.html', sha256: shaA, size: 1200 },
+        { path: 'assets/vendor.js', sha256: shaBNew, size: 220_000 },
+        { path: 'assets/receipt.js', sha256: shaNew, size: 18_000 },
+      ];
+
+      // Local device already has identical assets/vendor? No, here index.html matches, vendor.js changed, receipt.js is new
+      const diffPlan = planOtaDeltaDiff(sampleFiles, {
+        'index.html': shaA,
+        'assets/vendor.js': shaB,
+      });
+      assert.equal(diffPlan.reusedFiles.length, 1);
+      assert.equal(diffPlan.reusedFiles[0].path, 'index.html');
+      assert.equal(diffPlan.changedFiles.length, 2);
+      assert.equal(diffPlan.downloadBytes, 238_000);
+      assert.equal(diffPlan.savedBytes, 1200);
+
+      // Suppose vendor.js is unchanged (most common case when only app index/UI chunk changed):
+      const minimalDiff = planOtaDeltaDiff(sampleFiles, {
+        'index.html': shaA,
+        'assets/vendor.js': shaBNew,
+      });
+      assert.equal(minimalDiff.reusedFiles.length, 2);
+      assert.equal(minimalDiff.changedFiles.length, 1);
+      assert.equal(minimalDiff.downloadBytes, 18_000);
+      assert.equal(minimalDiff.savedBytes, 221_200);
+
+      const validManifest = {
+        schemaVersion: 1,
+        versionName: '1.0.25',
+        buildNumber: 25,
+        minNativeVersionCode: 10,
+        bundleHash: 'e'.repeat(64),
+        publishedAt: '2026-12-10T14:00:00Z',
+        totalBytes: 239_200,
+        rawBaseUrl: 'https://raw.githubusercontent.com/majantaho-pixel/KhataPOS/ota-live',
+        files: sampleFiles,
+      };
+      assert.equal(isValidOtaManifest(validManifest), true);
+      assert.equal(
+        isValidOtaManifest({
+          ...validManifest,
+          files: [{ path: '../evil.js', sha256: shaA, size: 10 }],
+        }),
+        false
+      );
+
+      const apkAsset = {
+        id: 8001,
+        name: 'KhataPOS.apk',
+        browser_download_url: 'https://github.com/majantaho-pixel/KhataPOS/releases/download/latest-apk/KhataPOS.apk',
+        size: 35_000_000,
+        updated_at: '2026-12-10T14:00:00Z',
+      };
+
+      // OTA-capable installed APK (versionCode 15 >= minNativeVersionCode 10) MUST use 'ota_delta', never 'native_apk'
+      const otaInstalled = {
+        isNativeAndroid: true,
+        nativePluginAvailable: true,
+        otaSupported: true,
+        packageName: 'com.khatapos.app',
+        versionName: '1.0.15',
+        versionCode: 15,
+        lastUpdateTime: Date.parse('2026-12-09T10:00:00Z'),
+        canRequestPackageInstalls: true,
+        installedAssetId: null,
+        activeOtaVersionName: '1.0.20',
+        activeOtaBuildNumber: 20,
+        activeOtaBundleHash: 'f'.repeat(64),
+      };
+      const deltaEval = evaluateUpdateStatus({
+        repo: 'majantaho-pixel/KhataPOS',
+        installed: otaInstalled,
+        release: {
+          tag_name: 'latest-apk',
+          name: 'KhataPOS Android APK v1.0.25',
+          body: 'Build `25`',
+          assets: [apkAsset],
+        },
+        otaManifest: validManifest,
+      });
+      assert.equal(deltaEval.updateAvailable, true);
+      assert.equal(deltaEval.updateKind, 'ota_delta');
+
+      // Matching bundleHash reports up to date cleanly
+      const alreadyAppliedEval = evaluateUpdateStatus({
+        repo: 'majantaho-pixel/KhataPOS',
+        installed: {
+          ...otaInstalled,
+          activeOtaVersionName: '1.0.25',
+          activeOtaBuildNumber: 25,
+          activeOtaBundleHash: validManifest.bundleHash,
+        },
+        release: { tag_name: 'latest-apk', assets: [apkAsset] },
+        otaManifest: validManifest,
+      });
+      assert.equal(alreadyAppliedEval.updateAvailable, false);
+      assert.equal(alreadyAppliedEval.updateKind, 'none');
+      assert.equal(alreadyAppliedEval.reason, 'App is already up to date.');
+
+      // Only if minNativeVersionCode > installed.versionCode does it fall back to 'native_apk'
+      const nativeShellUpgradeEval = evaluateUpdateStatus({
+        repo: 'majantaho-pixel/KhataPOS',
+        installed: otaInstalled,
+        release: { tag_name: 'latest-apk', assets: [apkAsset] },
+        otaManifest: { ...validManifest, minNativeVersionCode: 18 },
+      });
+      assert.equal(nativeShellUpgradeEval.updateAvailable, true);
+      assert.equal(nativeShellUpgradeEval.updateKind, 'native_apk');
+
+      // Web/PWA browser mode must never schedule full .apk download
+      const webEval = evaluateUpdateStatus({
+        repo: 'majantaho-pixel/KhataPOS',
+        installed: {
+          isNativeAndroid: false,
+          nativePluginAvailable: false,
+          packageName: 'com.khatapos.app',
+          versionName: '1.0.0',
+          versionCode: 1,
+          lastUpdateTime: 0,
+          canRequestPackageInstalls: false,
+          installedAssetId: null,
+        },
+        release: { tag_name: 'latest-apk', assets: [apkAsset] },
+        otaManifest: validManifest,
+      });
+      assert.equal(webEval.updateKind, 'pwa_sw');
+      assert.equal(webEval.updateAvailable, true);
     });
 
     console.log(`\nAll ${passed} KhataPOS automated tests passed!`);

@@ -19,6 +19,7 @@ import {
   Link2,
   Calculator,
   HardDriveDownload,
+  ArrowDownToLine,
 } from 'lucide-react';
 import {
   AppDensity,
@@ -39,6 +40,8 @@ import { DeleteWarningModal } from './DeleteWarningModal';
 import { ProfitAnalysisView } from './ProfitAnalysisView';
 import { BusinessHistoryView } from './BusinessHistoryView';
 import { SecuritySettingsView } from './SecuritySettingsView';
+import { AppUpdateModal } from './AppUpdateModal';
+import { getInstalledAppInfo } from '../utils/appUpdater';
 
 interface SettingsViewProps {
   subScreen: SettingsSubScreen;
@@ -75,7 +78,7 @@ interface SettingsViewProps {
   onLockNow: () => void;
   onReplaySplash: () => void;
   onSyncNow: () => void;
-  onDownloadBackup: () => void;
+  onDownloadBackup: () => void | Promise<void>;
   onRestoreBackup: (parsed: KiranaAppState) => void;
   onRequestClearAllData: () => void;
   onOpenReceipt: (bill: Bill) => void;
@@ -125,8 +128,38 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     customShareTemplate || DEFAULT_SHARE_TEMPLATE
   );
   const [showStoreDanger, setShowStoreDanger] = useState(false);
+  const [downloadingBackup, setDownloadingBackup] = useState(false);
+  const [updateModalOpen, setUpdateModalOpen] = useState(false);
+  const [installedVersionLabel, setInstalledVersionLabel] = useState('v1.0.0');
   const [pendingRestoreState, setPendingRestoreState] = useState<KiranaAppState | null>(null);
   const restoreFileRef = useRef<HTMLInputElement | null>(null);
+
+  React.useEffect(() => {
+    let active = true;
+    void getInstalledAppInfo()
+      .then((info) => {
+        if (!active) return;
+        setInstalledVersionLabel(
+          info.isNativeAndroid
+            ? `v${info.versionName} (Build ${info.versionCode})`
+            : `v${info.versionName}`
+        );
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleTriggerDownloadBackup = async () => {
+    if (downloadingBackup) return;
+    setDownloadingBackup(true);
+    try {
+      await onDownloadBackup();
+    } finally {
+      setDownloadingBackup(false);
+    }
+  };
 
   const handleRestoreFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -237,36 +270,66 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </div>
         )}
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-          {menuCards.map((item) => (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {menuCards.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => onSubScreenChange(item.id)}
+                className="w-full text-left bg-white border border-slate-200 hover:border-emerald-300 rounded-2xl p-4 flex items-center justify-between gap-3 transition-all active:scale-[0.99]"
+              >
+                <div className="flex items-center gap-3.5 min-w-0">
+                  <div
+                    className={`w-11 h-11 rounded-xl flex items-center justify-center shrink-0 ${item.iconTone}`}
+                  >
+                    {item.icon}
+                  </div>
+                  <div className="min-w-0">
+                    <div className="font-bold text-sm sm:text-base text-slate-900 truncate">
+                      {item.title}
+                    </div>
+                    <div className="text-xs text-slate-500 mt-0.5 line-clamp-2">
+                      {item.subtitle}
+                    </div>
+                  </div>
+                </div>
+                <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+              </button>
+            ))}
+          </div>
+
+          <div className="pt-2 border-t border-slate-200/80">
             <button
-              key={item.id}
               type="button"
-              onClick={() => onSubScreenChange(item.id)}
+              onClick={() => setUpdateModalOpen(true)}
               className="w-full text-left bg-white border border-slate-200 hover:border-emerald-300 rounded-2xl p-4 flex items-center justify-between gap-3 transition-all active:scale-[0.99]"
             >
               <div className="flex items-center gap-3.5 min-w-0">
-                <div
-                  className={`w-11 h-11 rounded-xl flex items-center justify-center shrink-0 ${item.iconTone}`}
-                >
-                  {item.icon}
+                <div className="w-11 h-11 rounded-xl flex items-center justify-center shrink-0 bg-emerald-50 text-emerald-700">
+                  <ArrowDownToLine className="w-5 h-5" />
                 </div>
                 <div className="min-w-0">
                   <div className="font-bold text-sm sm:text-base text-slate-900 truncate">
-                    {item.title}
+                    Auto Update
                   </div>
-                  <div className="text-xs text-slate-500 mt-0.5 line-clamp-2">
-                    {item.subtitle}
+                  <div className="text-xs text-slate-500 mt-0.5 truncate">
+                    Automatically check &amp; update from main source · {installedVersionLabel}
                   </div>
                 </div>
               </div>
               <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
             </button>
-          ))}
+          </div>
+
+          {updateModalOpen && (
+            <AppUpdateModal
+              onClose={() => setUpdateModalOpen(false)}
+              onNotify={onNotify}
+            />
+          )}
         </div>
-      </div>
-    );
-  }
+      );
+    }
 
   return (
     <div className="space-y-5">
@@ -361,11 +424,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={onDownloadBackup}
-                  className="min-h-[44px] px-4 py-2 bg-white border border-slate-200 hover:bg-slate-50 text-slate-800 text-sm font-semibold rounded-xl flex items-center justify-center gap-2 transition-colors"
+                  onClick={() => void handleTriggerDownloadBackup()}
+                  disabled={downloadingBackup}
+                  className="min-h-[44px] px-4 py-2 bg-white border border-slate-200 hover:bg-slate-50 disabled:opacity-60 text-slate-800 text-sm font-semibold rounded-xl flex items-center justify-center gap-2 transition-colors"
                 >
                   <Download className="w-4 h-4" />
-                  <span>Download JSON Backup</span>
+                  <span>{downloadingBackup ? 'Saving...' : 'Download JSON Backup'}</span>
                 </button>
                 <button
                   type="button"
@@ -378,7 +442,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 <input
                   ref={restoreFileRef}
                   type="file"
-                  accept=".json,application/json"
+                  accept=".json,application/json,text/plain"
                   onChange={handleRestoreFileChange}
                   className="hidden"
                 />

@@ -61,9 +61,11 @@ export const PopupCalculatorModal: React.FC<PopupCalculatorModalProps> = ({ onCl
           }
         }
 
-        // Prevent invalid operators right after '('
+        // Prevent invalid operators right after '(' or when replacing a leading sign
         if ((ch === '×' || ch === '÷' || ch === '%' || ch === ')') && (last === '(' || OPERATORS.has(last))) {
-          if ((ch === '×' || ch === '÷') && OPERATORS.has(last) && prev.slice(-2, -1) !== '(') {
+          const prevBeforeLast = prev.slice(-2, -1);
+          const isLeadingSign = prev.length === 1 && OPERATORS.has(last);
+          if ((ch === '×' || ch === '÷') && OPERATORS.has(last) && !isLeadingSign && prevBeforeLast !== '(') {
             return `${prev.slice(0, -1)}${ch}`;
           }
           return prev;
@@ -243,18 +245,22 @@ export const PopupCalculatorModal: React.FC<PopupCalculatorModalProps> = ({ onCl
             {lastExpression || expression || '0'}
           </div>
           <div className="mt-1">
-            {errorMsg ? (
-              <div className="text-xs font-semibold text-rose-400">{errorMsg}</div>
-            ) : (
+            <div
+              className="text-2xl sm:text-3xl font-extrabold tabular-nums tracking-tight truncate"
+              data-testid="calc-result-display"
+            >
+              {evaluatedResult !== null
+                ? evaluatedResult
+                : livePreview !== null
+                  ? `= ${livePreview}`
+                  : expression || '0'}
+            </div>
+            {errorMsg && (
               <div
-                className="text-2xl sm:text-3xl font-extrabold tabular-nums tracking-tight truncate"
-                data-testid="calc-result-display"
+                className="text-[11px] font-semibold text-rose-400 mt-1"
+                data-testid="calc-error-display"
               >
-                {evaluatedResult !== null
-                  ? evaluatedResult
-                  : livePreview !== null
-                    ? `= ${livePreview}`
-                    : expression || '0'}
+                {errorMsg}
               </div>
             )}
           </div>

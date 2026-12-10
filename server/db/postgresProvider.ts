@@ -687,22 +687,52 @@ export class PostgresDatabaseProvider implements DatabaseProvider {
 
     await this.withTx(async (client) => {
       for (const att of attachments) {
-        const existingTx = await client.query<{ attachment_id: string }>(
-          `SELECT attachment_id FROM ledger_attachments
+        const existingTx = await client.query<{
+          attachment_id: string;
+          attachment_type: 'AUTO_RECEIPT' | 'MANUAL_UDHAR_BILL';
+        }>(
+          `SELECT attachment_id, attachment_type FROM ledger_attachments
            WHERE store_id = $1 AND customer_id = $2 AND transaction_id = $3 LIMIT 1`,
           [storeId, att.customerId, att.transactionId]
         );
-        if (existingTx.rows[0]) {
+        if (existingTx.rows[0] && existingTx.rows[0].attachment_id !== att.id) {
           skippedIds.push(att.id);
           continue;
         }
-        const existingId = await client.query<{ attachment_id: string }>(
-          `SELECT attachment_id FROM ledger_attachments
+        const existingId = await client.query<{
+          attachment_id: string;
+          attachment_type: 'AUTO_RECEIPT' | 'MANUAL_UDHAR_BILL';
+        }>(
+          `SELECT attachment_id, attachment_type FROM ledger_attachments
            WHERE store_id = $1 AND attachment_id = $2 LIMIT 1`,
           [storeId, att.id]
         );
         if (existingId.rows[0]) {
-          skippedIds.push(att.id);
+          if (existingId.rows[0].attachment_type === 'AUTO_RECEIPT' && att.type === 'AUTO_RECEIPT') {
+            await client.query(
+              `UPDATE ledger_attachments
+               SET bill_id = $1, mime_type = $2, data_url = $3, storage_backend = $4,
+                   object_key = $5, sha256 = $6, size_bytes = $7, width = $8, height = $9, created_at = $10
+               WHERE store_id = $11 AND attachment_id = $12 AND attachment_type = 'AUTO_RECEIPT'`,
+              [
+                att.billId || null,
+                att.mimeType,
+                att.objectKey ? '' : att.dataUrl,
+                att.storageBackend || 'gcs',
+                att.objectKey || null,
+                att.sha256 || null,
+                att.sizeBytes || 0,
+                att.width || 0,
+                att.height || 0,
+                att.createdAt || new Date().toISOString(),
+                storeId,
+                att.id,
+              ]
+            );
+            syncedIds.push(att.id);
+          } else {
+            skippedIds.push(att.id);
+          }
           continue;
         }
 

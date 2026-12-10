@@ -25,23 +25,32 @@ import {
   FilePlus2,
   FileText,
   Image as ImageIcon,
+  Pencil,
 } from 'lucide-react';
-import { Customer, LedgerAttachment, SharingPreference } from '../types';
+import { Bill, Customer, LedgerAttachment, LedgerEntry, Product, SharingPreference } from '../types';
 import { formatDate, formatWaPhone, isValidPhone } from '../data/defaultData';
 import {
   buildCustomerShareMessage,
   computeCustomerAccounting,
   formatPlainRupees,
+  getCustomerLatestTransactionInfo,
   getTotalCustomerAdvanceCredit,
   getTotalMarketUdhar,
+  sortCustomersByLatestTransaction,
+  type ComputedLedgerEntry,
+  type LedgerEntryUpdateInput,
 } from '../utils/ledgerAccounting';
+import type { EditableInvoiceLine } from '../utils/invoiceEditor';
 import type { CompressedUploadResult } from '../utils/attachmentStorage';
 import { DeleteWarningModal } from './DeleteWarningModal';
+import { EditInvoiceModal } from './EditInvoiceModal';
 import { ManualUdharModal } from './ManualUdharModal';
 
 interface KhataViewProps {
   shopName: string;
   customers: Customer[];
+  products: Product[];
+  bills: Bill[];
   sharingPreference: SharingPreference;
   customShareTemplate: string;
   offline: boolean;
@@ -57,6 +66,20 @@ interface KhataViewProps {
     amount: number,
     image: CompressedUploadResult
   ) => Promise<void>;
+  onUpdateTransaction: (
+    customerId: string,
+    entryId: string,
+    updates: LedgerEntryUpdateInput
+  ) => void;
+  onUpdateUdharInvoice: (params: {
+    customerId: string;
+    entryId: string;
+    editedLines: EditableInvoiceLine[];
+    nextDateIso?: string;
+    nextNote?: string;
+  }) => Promise<boolean>;
+  onOpenBillReceipt: (customerId: string, entry: LedgerEntry) => void;
+  onDeleteTransaction: (customerId: string, entryId: string) => void;
   onOpenAttachmentPreview: (params: {
     attachmentId: string;
     title: string;
@@ -76,11 +99,22 @@ type DetailSubview = 'ledger' | 'payment' | 'portal' | 'settings';
 type PendingWarningAction =
   | { type: 'revoke-link'; customer: Customer }
   | { type: 'regenerate-link'; customer: Customer }
+  | { type: 'delete-tx'; customer: Customer; entry: ComputedLedgerEntry }
   | null;
+
+function formatIsoToDatetimeLocal(iso: string): string {
+  const ts = Date.parse(iso);
+  if (Number.isNaN(ts)) return '';
+  const d = new Date(ts);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
 
 export const KhataView: React.FC<KhataViewProps> = ({
   shopName,
   customers,
+  products,
+  bills,
   sharingPreference,
   customShareTemplate,
   offline,
@@ -92,6 +126,10 @@ export const KhataView: React.FC<KhataViewProps> = ({
   onOpenNewCustomer,
   onReceivePayment,
   onSaveManualUdhar,
+  onUpdateTransaction,
+  onUpdateUdharInvoice,
+  onOpenBillReceipt,
+  onDeleteTransaction,
   onOpenAttachmentPreview,
   onUpdateCustomer,
   onRequestDeleteCustomer,
@@ -122,14 +160,22 @@ export const KhataView: React.FC<KhataViewProps> = ({
   const [pendingWarning, setPendingWarning] = useState<PendingWarningAction>(null);
   const [manualUdharOpen, setManualUdharOpen] = useState(false);
   const [openingAttachmentId, setOpeningAttachmentId] = useState<string | null>(null);
+  const [editingEntry, setEditingEntry] = useState<ComputedLedgerEntry | null>(null);
+  const [editingInvoiceEntry, setEditingInvoiceEntry] = useState<ComputedLedgerEntry | null>(null);
+  const [txTypeDraft, setTxTypeDraft] = useState<'bill' | 'payment'>('payment');
+  const [txAmtDraft, setTxAmtDraft] = useState('');
+  const [txDateDraft, setTxDateDraft] = useState('');
+  const [txNoteDraft, setTxNoteDraft] = useState('');
 
   const totalUdhar = getTotalMarketUdhar(customers);
   const totalAdvanceCredit = getTotalCustomerAdvanceCredit(customers);
 
-  const filtered = customers.filter(
-    (c) =>
-      c.name.toLowerCase().includes(search.toLowerCase()) ||
-      c.phone.includes(search)
+  const filtered = sortCustomersByLatestTransaction(
+    customers.filter(
+      (c) =>
+        c.name.toLowerCase().includes(search.toLowerCase()) ||
+        c.phone.includes(search)
+    )
   );
 
   const activeCustomer = customers.find((c) => c.id === activeCustomerId) || null;
@@ -152,6 +198,8 @@ export const KhataView: React.FC<KhataViewProps> = ({
     const acc = computeCustomerAccounting(c);
     setActiveCustomerId(c.id);
     setSubview('ledger');
+    setEditingEntry(null);
+    setEditingInvoiceEntry(null);
     setPayAmt(acc.status === 'DEBIT' ? String(acc.absAmount) : '');
     setPayNote('Cash received');
     setEditName(c.name);
@@ -166,6 +214,51 @@ export const KhataView: React.FC<KhataViewProps> = ({
         template: customShareTemplate,
       })
     );
+  };
+
+  const openEditTransaction = (entry: ComputedLedgerEntry) => {
+    // Ration Taken (Udhar) invoices open in the full editable invoice modal;
+    // Payment Received and Manual Handwritten Udhar bills stay in the simple transaction editor.
+    if (entry.type === 'bill' && entry.entrySource !== 'manual_udhar') {
+      setEditingEntry(null);
+      setEditingInvoiceEntry(entry);
+      return;
+    }
+    setEditingInvoiceEntry(null);
+    setEditingEntry(entry);
+    setTxTypeDraft(entry.type);
+    setTxAmtDraft(String(entry.amount));
+    setTxDateDraft(formatIsoToDatetimeLocal(entry.date));
+    setTxNoteDraft(entry.note || '');
+  };
+
+  const handleSaveEditedTransaction = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeCustomer || !editingEntry) return;
+    const raw = Number(txAmtDraft);
+    const amt = Number.isFinite(raw) ? Math.round(raw) : 0;
+    if (!Number.isFinite(raw) || raw <= 0 || amt <= 0) {
+      onNotify('Enter a valid positive transaction amount');
+      return;
+    }
+
+    let nextDateIso = editingEntry.date;
+    if (txDateDraft.trim()) {
+      const parsed = new Date(txDateDraft);
+      if (Number.isNaN(parsed.getTime())) {
+        onNotify('Enter a valid transaction date and time');
+        return;
+      }
+      nextDateIso = parsed.toISOString();
+    }
+
+    onUpdateTransaction(activeCustomer.id, editingEntry.id, {
+      amount: amt,
+      date: nextDateIso,
+      note: txNoteDraft.trim(),
+      type: editingEntry.billId ? editingEntry.type : txTypeDraft,
+    });
+    setEditingEntry(null);
   };
 
   const openCustomerSettings = (c: Customer) => {
@@ -339,6 +432,7 @@ export const KhataView: React.FC<KhataViewProps> = ({
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
               {filtered.map((c) => {
                 const acc = computeCustomerAccounting(c);
+                const { latestDateIso } = getCustomerLatestTransactionInfo(c);
                 return (
                   <button
                     key={c.id}
@@ -352,6 +446,11 @@ export const KhataView: React.FC<KhataViewProps> = ({
                       <div className="font-bold text-slate-900 truncate">{c.name}</div>
                       <div className="text-xs text-slate-500 mt-0.5 tabular-nums truncate">
                         {c.phone ? c.phone : 'No phone added'} <span aria-hidden="true">·</span> {c.ledger.length} entries
+                      </div>
+                      <div className="text-[11px] text-slate-400 mt-0.5 tabular-nums truncate">
+                        {latestDateIso
+                          ? `Last tx: ${formatDate(latestDateIso) || latestDateIso.slice(0, 16)}`
+                          : 'No transactions yet'}
                       </div>
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
@@ -584,11 +683,16 @@ export const KhataView: React.FC<KhataViewProps> = ({
                             <div className="min-w-0 flex-1">
                               <div className="flex items-center justify-between gap-2">
                                 <span
-                                  className={`text-xs font-bold ${
+                                  className={`text-xs font-bold inline-flex items-center gap-1.5 ${
                                     entry.type === 'bill' ? 'text-rose-700' : 'text-emerald-700'
                                   }`}
                                 >
-                                  {entryTitle}
+                                  <span>{entryTitle}</span>
+                                  {entry.editHistory && entry.editHistory.length > 0 && (
+                                    <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200">
+                                      Edited
+                                    </span>
+                                  )}
                                 </span>
                                 <span
                                   className={`text-sm font-extrabold tabular-nums ${
@@ -671,12 +775,53 @@ export const KhataView: React.FC<KhataViewProps> = ({
                                   <span className="font-semibold">Rs. {item.total}</span>
                                 </div>
                               ))}
+                              {entry.note && (
+                                <p className="text-xs text-slate-500 pt-1">{entry.note}</p>
+                              )}
                             </div>
                           ) : (
                             entry.note && (
                               <p className="text-xs text-slate-600 mt-1.5">{entry.note}</p>
                             )
                           )}
+
+                          <div className="mt-2.5 pt-2 border-t border-slate-100 flex items-center justify-end gap-2">
+                            {entry.type === 'bill' && !isManualUdhar && (
+                              <button
+                                type="button"
+                                onClick={() => onOpenBillReceipt(activeCustomer.id, entry)}
+                                aria-label={`Open receipt and PDF for ${entryTitle}`}
+                                className="min-h-[32px] px-2.5 py-1 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 text-[11px] font-semibold rounded-lg inline-flex items-center gap-1 transition-colors"
+                              >
+                                <FileText className="w-3 h-3" />
+                                <span>Receipt / PDF</span>
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => openEditTransaction(entry)}
+                              aria-label={`Edit ${entryTitle} transaction`}
+                              className="min-h-[32px] px-2.5 py-1 bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-700 text-[11px] font-semibold rounded-lg inline-flex items-center gap-1 transition-colors"
+                            >
+                              <Pencil className="w-3 h-3" />
+                              <span>Edit</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setPendingWarning({
+                                  type: 'delete-tx',
+                                  customer: activeCustomer,
+                                  entry,
+                                })
+                              }
+                              aria-label={`Delete ${entryTitle} transaction`}
+                              className="min-h-[32px] px-2.5 py-1 bg-rose-50/70 hover:bg-rose-100 border border-rose-200 text-rose-700 text-[11px] font-semibold rounded-lg inline-flex items-center gap-1 transition-colors"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                              <span>Delete</span>
+                            </button>
+                          </div>
                         </div>
                       );
                     })}
@@ -1068,6 +1213,179 @@ export const KhataView: React.FC<KhataViewProps> = ({
         </div>
       )}
 
+      {editingEntry && activeCustomer && (
+        <div
+          className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center bg-slate-950/60 backdrop-blur-xs p-0 sm:p-4"
+          onClick={() => setEditingEntry(null)}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="edit-tx-title"
+        >
+          <form
+            onSubmit={handleSaveEditedTransaction}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full sm:max-w-md bg-white rounded-t-3xl sm:rounded-2xl p-5 sm:p-6 shadow-2xl space-y-4 max-h-[90dvh] overflow-y-auto"
+          >
+            <div className="w-10 h-1.5 bg-slate-200 rounded-full mx-auto -mt-1 mb-1 sm:hidden" />
+
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 id="edit-tx-title" className="text-base font-bold text-slate-900">
+                  Edit Transaction
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  {activeCustomer.name}
+                  {editingEntry.billId ? ` · Bill #${editingEntry.billId}` : ''}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingEntry(null)}
+                aria-label="Close edit transaction modal"
+                className="min-h-[40px] min-w-[40px] -mr-2 -mt-1 flex items-center justify-center rounded-full text-slate-500 hover:bg-slate-100"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {!editingEntry.billId ? (
+              <div>
+                <span className="block text-xs font-semibold text-slate-600 mb-1.5">
+                  Transaction Type
+                </span>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setTxTypeDraft('payment')}
+                    className={`min-h-[40px] px-3 py-2 text-xs font-bold rounded-xl border transition-colors ${
+                      txTypeDraft === 'payment'
+                        ? 'bg-emerald-600 text-white border-emerald-600'
+                        : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                    }`}
+                  >
+                    Payment Received (-)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTxTypeDraft('bill')}
+                    className={`min-h-[40px] px-3 py-2 text-xs font-bold rounded-xl border transition-colors ${
+                      txTypeDraft === 'bill'
+                        ? 'bg-rose-600 text-white border-rose-600'
+                        : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                    }`}
+                  >
+                    Udhar Bill (+)
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700">
+                {editingEntry.type === 'bill'
+                  ? `POS Udhar Bill (#${editingEntry.billId})`
+                  : `POS Payment Entry (#${editingEntry.billId})`}
+              </div>
+            )}
+
+            <div>
+              <label htmlFor="edit-tx-amt" className="block text-xs font-semibold text-slate-600 mb-1.5">
+                Amount (Rs.)
+              </label>
+              <input
+                id="edit-tx-amt"
+                type="number"
+                inputMode="numeric"
+                min="1"
+                step="1"
+                value={txAmtDraft}
+                onChange={(e) => setTxAmtDraft(e.target.value)}
+                className="w-full min-h-[48px] px-3.5 py-2.5 text-lg font-bold tabular-nums border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-600"
+              />
+            </div>
+
+            <div>
+              <label htmlFor="edit-tx-date" className="block text-xs font-semibold text-slate-600 mb-1.5">
+                Date &amp; Time
+              </label>
+              <input
+                id="edit-tx-date"
+                type="datetime-local"
+                value={txDateDraft}
+                onChange={(e) => setTxDateDraft(e.target.value)}
+                className="w-full min-h-[44px] px-3.5 py-2 text-sm tabular-nums border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-600"
+              />
+            </div>
+
+            <div>
+              <label htmlFor="edit-tx-note" className="block text-xs font-semibold text-slate-600 mb-1.5">
+                Note / Details (Optional)
+              </label>
+              <input
+                id="edit-tx-note"
+                type="text"
+                value={txNoteDraft}
+                onChange={(e) => setTxNoteDraft(e.target.value)}
+                placeholder="e.g. Cash received, parchee details, or correction note"
+                className="w-full min-h-[44px] px-3.5 py-2.5 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-600"
+              />
+            </div>
+
+            {editingEntry.items && editingEntry.items.length > 0 && (
+              <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-1 text-xs text-slate-600">
+                <div className="font-semibold text-slate-700">Recorded Bill Items:</div>
+                {editingEntry.items.map((item, idx) => (
+                  <div key={idx} className="flex justify-between gap-2 tabular-nums">
+                    <span>
+                      {item.name} ({item.qtyLabel})
+                    </span>
+                    <span>Rs. {item.total}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div className="grid grid-cols-2 gap-2.5 pt-1">
+              <button
+                type="button"
+                onClick={() => setEditingEntry(null)}
+                className="min-h-[44px] px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 text-sm font-semibold rounded-xl transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="min-h-[44px] px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold rounded-xl transition-colors"
+              >
+                Save Changes
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {pendingWarning?.type === 'delete-tx' && (
+        <DeleteWarningModal
+          title={`Delete ${
+            pendingWarning.entry.type === 'bill' ? 'Udhar Bill' : 'Payment'
+          } (Rs. ${pendingWarning.entry.amount.toLocaleString()})?`}
+          warningMessage={`This will permanently remove the ${
+            pendingWarning.entry.type === 'bill' ? 'Udhar debit' : 'payment credit'
+          } entry from ${pendingWarning.customer.name}'s Khata (${formatDate(
+            pendingWarning.entry.date
+          )}${
+            pendingWarning.entry.note ? ` · "${pendingWarning.entry.note}"` : ''
+          }) and automatically recalculate their balance.`}
+          confirmLabel="Delete Transaction"
+          requireAck={false}
+          onCancel={() => setPendingWarning(null)}
+          onConfirm={() => {
+            const custId = pendingWarning.customer.id;
+            const txId = pendingWarning.entry.id;
+            setPendingWarning(null);
+            onDeleteTransaction(custId, txId);
+          }}
+        />
+      )}
+
       {pendingWarning?.type === 'revoke-link' && (
         <DeleteWarningModal
           title={`Revoke Shared Link for "${pendingWarning.customer.name}"?`}
@@ -1106,6 +1424,22 @@ export const KhataView: React.FC<KhataViewProps> = ({
             await onSaveManualUdhar(activeCustomer.id, amount, image);
             setManualUdharOpen(false);
           }}
+        />
+      )}
+
+      {editingInvoiceEntry && activeCustomer && (
+        <EditInvoiceModal
+          customer={activeCustomer}
+          entry={editingInvoiceEntry}
+          bill={
+            editingInvoiceEntry.billId
+              ? bills.find((b) => b.id === editingInvoiceEntry.billId) || null
+              : null
+          }
+          products={products}
+          onClose={() => setEditingInvoiceEntry(null)}
+          onSave={onUpdateUdharInvoice}
+          onNotify={onNotify}
         />
       )}
     </div>
