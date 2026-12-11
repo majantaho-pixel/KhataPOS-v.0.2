@@ -32,6 +32,7 @@ export interface OtaManifest {
   versionName: string;
   buildNumber: number;
   minNativeVersionCode: number;
+  nativeCompatHash?: string;
   bundleHash: string;
   publishedAt: string;
   totalBytes: number;
@@ -70,6 +71,8 @@ export interface InstalledAppInfo {
   canRequestPackageInstalls: boolean;
   installedAssetId: number | null;
   signingCertSha256?: string | null;
+  signingCertSha256Full?: string | null;
+  nativeCompatHash?: string | null;
   otaSupported?: boolean;
   activeOtaVersionName?: string | null;
   activeOtaBuildNumber?: number | null;
@@ -126,6 +129,8 @@ interface AppUpdaterNativePlugin {
     canRequestPackageInstalls?: boolean;
     installedAssetId?: number | null;
     signingCertSha256?: string | null;
+    signingCertSha256Full?: string | null;
+    nativeCompatHash?: string | null;
     otaSupported?: boolean;
     activeOtaVersionName?: string | null;
     activeOtaBuildNumber?: number | null;
@@ -321,6 +326,13 @@ export function isValidOtaManifest(raw: unknown): raw is OtaManifest {
   if (typeof obj.rawBaseUrl !== 'string' || !obj.rawBaseUrl.trim().startsWith('https://')) {
     return false;
   }
+  if (
+    obj.nativeCompatHash !== undefined &&
+    obj.nativeCompatHash !== null &&
+    (typeof obj.nativeCompatHash !== 'string' || !/^[a-f0-9]{64}$/i.test(obj.nativeCompatHash.trim()))
+  ) {
+    return false;
+  }
   if (!Array.isArray(obj.files) || obj.files.length === 0) {
     return false;
   }
@@ -427,9 +439,15 @@ export function evaluateUpdateStatus(params: {
 
   // A. Native Android with OTA Delta Support (default path — downloads ONLY changed files)
   if (installed.isNativeAndroid && installed.otaSupported && otaManifest) {
-    // Only require a full APK update if native Java/Gradle plugins bumped minNativeVersionCode
+    const nativeCompatMismatch = Boolean(
+      otaManifest.nativeCompatHash &&
+      installed.nativeCompatHash &&
+      otaManifest.nativeCompatHash.toLowerCase() !== installed.nativeCompatHash.toLowerCase()
+    );
+    // Require a full APK update only if native Java/Gradle/plugins changed or minNativeVersionCode bumped
     if (
-      otaManifest.minNativeVersionCode > (installed.versionCode || 1)
+      otaManifest.minNativeVersionCode > (installed.versionCode || 1) ||
+      nativeCompatMismatch
     ) {
       if (!apkAsset) {
         return {
@@ -443,7 +461,9 @@ export function evaluateUpdateStatus(params: {
         ...baseResult,
         updateAvailable: true,
         updateKind: 'native_apk',
-        reason: `Native Android Build ${otaManifest.minNativeVersionCode} is required for this update.`,
+        reason: nativeCompatMismatch
+          ? 'Native Android components changed — updating APK in-place while preserving all store & Khata data.'
+          : `Native Android Build ${otaManifest.minNativeVersionCode} is required for this update.`,
       };
     }
 
@@ -629,6 +649,14 @@ export async function getInstalledAppInfo(): Promise<InstalledAppInfo> {
         typeof nativeInfo.signingCertSha256 === 'string'
           ? nativeInfo.signingCertSha256
           : null,
+      signingCertSha256Full:
+        typeof nativeInfo.signingCertSha256Full === 'string'
+          ? nativeInfo.signingCertSha256Full
+          : null,
+      nativeCompatHash:
+        typeof nativeInfo.nativeCompatHash === 'string'
+          ? nativeInfo.nativeCompatHash
+          : null,
       otaSupported: Boolean(nativeInfo.otaSupported),
       activeOtaVersionName:
         typeof nativeInfo.activeOtaVersionName === 'string'
@@ -656,6 +684,8 @@ export async function getInstalledAppInfo(): Promise<InstalledAppInfo> {
       canRequestPackageInstalls: false,
       installedAssetId: null,
       signingCertSha256: null,
+      signingCertSha256Full: null,
+      nativeCompatHash: null,
       otaSupported: false,
       activeOtaVersionName: null,
       activeOtaBuildNumber: null,
@@ -673,6 +703,8 @@ export async function getInstalledAppInfo(): Promise<InstalledAppInfo> {
     canRequestPackageInstalls: false,
     installedAssetId: null,
     signingCertSha256: null,
+    signingCertSha256Full: null,
+    nativeCompatHash: null,
     otaSupported: false,
     activeOtaVersionName: null,
     activeOtaBuildNumber: null,

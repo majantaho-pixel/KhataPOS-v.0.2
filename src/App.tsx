@@ -82,7 +82,18 @@ import {
   buildBillSnapshotForLedgerEntry,
   type EditableInvoiceLine,
 } from './utils/invoiceEditor';
-import { generateReceiptCanvasData, saveBackupJsonFile } from './utils/receiptGenerator';
+import { generateReceiptCanvasData } from './utils/receiptGenerator';
+import {
+  buildCompleteBackupEnvelope,
+  formatBackupTimestampFilename,
+  getBackupFolderStatus,
+  listFolderBackups,
+  saveBackupToConfiguredFolder,
+  type BackupKind,
+  type ValidatedBackupResult,
+} from './utils/backupStorage';
+import { getInstalledAppInfo } from './utils/appUpdater';
+import type { PreUpdateSafetyBackupResult } from './components/AppUpdateModal';
 import {
   isBiometricPromptActive,
   isSecurityConfigured,
@@ -274,10 +285,13 @@ export default function App() {
     [simulatedOffline, browserOffline]
   );
 
-  // Hydrate offline receipt & handwritten bill attachments from IndexedDB at startup + validate Firebase link
+  // Hydrate offline receipt & handwritten bill attachments from IndexedDB at startup
   useEffect(() => {
     let active = true;
-    void testFirestoreConnection();
+    // Strict Local Mode: only attempt optional cloud connection validation when an account is linked and online
+    if (!simulatedOffline && !browserOffline && stateRef.current.account) {
+      void testFirestoreConnection();
+    }
     if (isLocalServerReachable(state.cloudServerUrl)) {
       void fetchLocalServerConfig(state.cloudServerUrl)
         .then((cfg) => {
@@ -1626,39 +1640,220 @@ export default function App() {
     saveToLocal(updated);
   };
 
-  const handleDownloadBackup = async () => {
-    try {
-      const { security: _omitSec, syncSecret: _omitSecret, ...safeExport } = stateRef.current;
-      const jsonContent = JSON.stringify(safeExport, null, 2);
-      const fileName = `khatapos-backup-${new Date().toISOString().slice(0, 10)}.json`;
-      const result = await saveBackupJsonFile({ jsonContent, fileName });
-      if (result === 'cancelled') return;
-      showToast(
-        result === 'native' || result === 'picker'
-          ? 'Backup JSON saved to selected folder'
-          : 'Backup JSON downloaded'
-      );
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Unable to save backup JSON');
-    }
-  };
+  const createBackupSnapshot = useCallback(
+    async (
+      kind: BackupKind = 'manual',
+      options?: { allowFallbackSaveDialog?: boolean }
+    ): Promise<{
+      ok: boolean;
+      cancelled?: boolean;
+      fileName?: string;
+      folderLabel?: string;
+      sizeBytes?: number;
+      method?: 'android_saf' | 'web_fs_directory' | 'picker' | 'download';
+      attachmentCount?: number;
+      createdAt?: string;
+      error?: string;
+    }> => {
+      try {
+        const attachments = await getAllAttachments().catch(() => []);
+        const appInfo = await getInstalledAppInfo().catch(() => null);
+        const appVersion = appInfo?.versionName || '1.0.0';
 
-  const handleRestoreBackup = (parsed: KiranaAppState) => {
-    const current = stateRef.current;
-    const normalized = normalizeKiranaState(parsed, false);
-    const merged: KiranaAppState = {
-      ...normalized,
-      storeId: current.storeId,
-      syncSecret: current.syncSecret,
-      cloudServerUrl: normalized.cloudServerUrl || current.cloudServerUrl || '',
-      security: current.security,
-    };
-    setCart([]);
-    setSelectedCustomerId(merged.customers[0]?.id || '');
-    persistState(merged, true);
-    void mirrorStoreSummaryToFirestore(merged).catch(() => undefined);
-    showToast(`Backup restored (${merged.products.length} items, ${merged.customers.length} customers)`);
-  };
+        let existingNames: Set<string> | undefined;
+        try {
+          const listed = await listFolderBackups();
+          if (listed.status.configured && listed.status.accessible && listed.files.length > 0) {
+            existingNames = new Set(listed.files.map((f) => f.fileName));
+          }
+        } catch {
+          // Safe fallback if listing is skipped or unsupported
+        }
+
+        const now = new Date();
+        const fileName = formatBackupTimestampFilename(now, kind, existingNames);
+        const { envelope, jsonContent } = await buildCompleteBackupEnvelope({
+          state: stateRef.current,
+          attachments,
+          appVersion,
+          kind,
+          now,
+        });
+
+        const result = await saveBackupToConfiguredFolder({
+          fileName,
+          jsonContent,
+          allowFallbackSaveDialog: options?.allowFallbackSaveDialog,
+        });
+
+        if (result.cancelled) {
+          return { ok: false, cancelled: true };
+        }
+        if (!result.saved) {
+          return { ok: false, error: 'Backup file could not be verified after saving.' };
+        }
+
+        return {
+          ok: true,
+          fileName: result.fileName,
+          folderLabel: result.folderLabel,
+          sizeBytes: result.sizeBytes,
+          method: result.method,
+          attachmentCount: envelope.attachments.length,
+          createdAt: envelope.createdAt,
+        };
+      } catch (err) {
+        return {
+          ok: false,
+          error: err instanceof Error ? err.message : 'Unable to save backup file.',
+        };
+      }
+    },
+    []
+  );
+
+  const handleTryPreUpdateSafetyBackup =
+    useCallback(async (): Promise<PreUpdateSafetyBackupResult> => {
+      try {
+        const status = await getBackupFolderStatus();
+        if (!status.configured || !status.accessible) {
+          return {
+            attempted: false,
+            saved: false,
+            folderSelected: Boolean(status.configured),
+            error: status.error,
+          };
+        }
+        const snap = await createBackupSnapshot('pre_update_safety', {
+          allowFallbackSaveDialog: false,
+        });
+        return {
+          attempted: true,
+          saved: Boolean(snap.ok),
+          folderSelected: true,
+          fileName: snap.fileName,
+          folderLabel: snap.folderLabel || status.folderLabel,
+          error: snap.error,
+        };
+      } catch (err) {
+        return {
+          attempted: true,
+          saved: false,
+          folderSelected: true,
+          error: err instanceof Error ? err.message : 'Pre-update safety backup failed.',
+        };
+      }
+    }, [createBackupSnapshot]);
+
+  const handleRestoreValidatedBackup = useCallback(
+    async (
+      validated: ValidatedBackupResult,
+      options?: { fromFolder?: boolean }
+    ): Promise<{
+      ok: boolean;
+      safetyBackupFileName?: string;
+      restoredProducts?: number;
+      restoredCustomers?: number;
+      restoredBills?: number;
+      restoredAttachments?: number;
+      error?: string;
+    }> => {
+      let safetyBackupFileName: string | undefined;
+
+      try {
+        const folderStatus = await getBackupFolderStatus();
+        if (folderStatus.configured && folderStatus.accessible) {
+          const safety = await createBackupSnapshot('pre_restore_safety', {
+            allowFallbackSaveDialog: false,
+          });
+          if (!safety.ok) {
+            return {
+              ok: false,
+              error:
+                safety.error ||
+                'Unable to create pre-restore safety backup in the selected folder. Restore aborted to protect live data.',
+            };
+          }
+          safetyBackupFileName = safety.fileName;
+        } else if (options?.fromFolder) {
+          return {
+            ok: false,
+            error:
+              folderStatus.error ||
+              'Selected backup folder is no longer writable for a pre-restore safety backup. Please re-select your backup folder.',
+          };
+        }
+      } catch (err) {
+        if (options?.fromFolder) {
+          return {
+            ok: false,
+            error:
+              err instanceof Error
+                ? err.message
+                : 'Unable to create pre-restore safety backup. Restore aborted.',
+          };
+        }
+      }
+
+      const current = stateRef.current;
+      const normalized = normalizeKiranaState(validated.state, false);
+      const merged: KiranaAppState = {
+        ...normalized,
+        storeId: current.storeId,
+        syncSecret: current.syncSecret,
+        cloudServerUrl: normalized.cloudServerUrl || current.cloudServerUrl || '',
+        security: current.security,
+      };
+
+      let restoredAttachments = 0;
+      if (Array.isArray(validated.attachments) && validated.attachments.length > 0) {
+        for (const att of validated.attachments) {
+          try {
+            if (att.type === 'AUTO_RECEIPT') {
+              await upsertAutoReceiptAttachment({ ...att, syncStatus: 'synced' });
+            } else {
+              await saveAttachmentNonOverwriting({ ...att, syncStatus: 'synced' });
+            }
+            restoredAttachments += 1;
+          } catch {
+            // Continue restoring remaining attachments without aborting core ledger restore
+          }
+        }
+        try {
+          const refreshed = await getAllAttachments();
+          const map: Record<string, LedgerAttachment> = {};
+          for (const item of refreshed) {
+            map[item.id] = item;
+          }
+          setAttachmentMap(map);
+        } catch {
+          // Non-fatal UI cache refresh failure
+        }
+      }
+
+      setCart([]);
+      setSelectedCustomerId(merged.customers[0]?.id || '');
+      persistState(merged, true);
+      if (merged.account && !offline) {
+        void mirrorStoreSummaryToFirestore(merged).catch(() => undefined);
+      }
+
+      const attMsg = restoredAttachments > 0 ? `, ${restoredAttachments} receipts` : '';
+      showToast(
+        `Backup restored (${merged.products.length} items, ${merged.customers.length} customers${attMsg})`
+      );
+
+      return {
+        ok: true,
+        safetyBackupFileName,
+        restoredProducts: merged.products.length,
+        restoredCustomers: merged.customers.length,
+        restoredBills: merged.bills.length,
+        restoredAttachments,
+      };
+    },
+    [createBackupSnapshot, offline, persistState, showToast]
+  );
 
   /* ---------------- FILTERED & SORTED POS PRODUCTS ---------------- */
   const posSortMode: PosSortMode =
@@ -2165,8 +2360,9 @@ export default function App() {
               }}
               onReplaySplash={() => setShowSplash(true)}
               onSyncNow={runCloudSync}
-              onDownloadBackup={handleDownloadBackup}
-              onRestoreBackup={handleRestoreBackup}
+              onCreateFolderBackup={createBackupSnapshot}
+              onRestoreValidatedBackup={handleRestoreValidatedBackup}
+              onTryPreUpdateSafetyBackup={handleTryPreUpdateSafetyBackup}
               onRequestClearAllData={handleRequestClearAllData}
               onOpenReceipt={(bill) => setActiveReceipt(bill)}
               onNotify={showToast}
@@ -2498,6 +2694,7 @@ export default function App() {
       {autoUpdateLaunchResult && !showSplash && !(isAppLocked && securityConfigured) && (
         <AppUpdateModal
           initialCheckResult={autoUpdateLaunchResult}
+          onBeforeNativeUpdate={handleTryPreUpdateSafetyBackup}
           onClose={() => setAutoUpdateLaunchResult(null)}
           onNotify={showToast}
         />

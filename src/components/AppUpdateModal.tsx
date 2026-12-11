@@ -24,8 +24,18 @@ import {
 } from '../utils/appUpdater';
 import { formatDate } from '../data/defaultData';
 
+export interface PreUpdateSafetyBackupResult {
+  attempted: boolean;
+  saved: boolean;
+  folderSelected: boolean;
+  fileName?: string;
+  folderLabel?: string;
+  error?: string;
+}
+
 interface AppUpdateModalProps {
   initialCheckResult?: UpdateCheckResult | null;
+  onBeforeNativeUpdate?: () => Promise<PreUpdateSafetyBackupResult>;
   onClose: () => void;
   onNotify?: (msg: string) => void;
 }
@@ -42,6 +52,7 @@ type UpdatePhase =
 
 export const AppUpdateModal: React.FC<AppUpdateModalProps> = ({
   initialCheckResult = null,
+  onBeforeNativeUpdate,
   onClose,
   onNotify,
 }) => {
@@ -64,6 +75,8 @@ export const AppUpdateModal: React.FC<AppUpdateModalProps> = ({
   const [installNote, setInstallNote] = useState<string>('');
   const [errorMessage, setErrorMessage] = useState<string>('');
   const [permissionBusy, setPermissionBusy] = useState(false);
+  const [preUpdateBackupResult, setPreUpdateBackupResult] =
+    useState<PreUpdateSafetyBackupResult | null>(null);
   const mountedRef = useRef(true);
   const autoStartTriggeredRef = useRef(false);
   const installUnsubRef = useRef<(() => Promise<void>) | null>(null);
@@ -103,6 +116,18 @@ export const AppUpdateModal: React.FC<AppUpdateModalProps> = ({
 
   const startDownloadAndInstall = useCallback(
     async (targetResult: UpdateCheckResult) => {
+      // Best-effort pre-update safety backup into the configured backup folder (never blocks update)
+      if (onBeforeNativeUpdate) {
+        try {
+          const backupRes = await onBeforeNativeUpdate();
+          if (mountedRef.current) {
+            setPreUpdateBackupResult(backupRes);
+          }
+        } catch {
+          // Never block app updates if pre-update safety backup fails
+        }
+      }
+
       // 1. Native Android OTA Delta Update (downloads ONLY changed files in background)
       if (targetResult.updateKind === 'ota_delta' && targetResult.otaManifest) {
         setErrorMessage('');
@@ -255,7 +280,7 @@ export const AppUpdateModal: React.FC<AppUpdateModalProps> = ({
         }
       }
     },
-    [ensureInstallStatusListener, onNotify]
+    [ensureInstallStatusListener, onBeforeNativeUpdate, onNotify]
   );
 
   const runUpdateCheck = useCallback(async () => {
@@ -410,6 +435,23 @@ export const AppUpdateModal: React.FC<AppUpdateModalProps> = ({
             </div>
           </div>
         )}
+
+        {preUpdateBackupResult && preUpdateBackupResult.saved && preUpdateBackupResult.fileName && (
+          <div className="mb-3 p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-[11px] text-emerald-900">
+            <strong>Safety Backup Saved:</strong> {preUpdateBackupResult.fileName}
+            {preUpdateBackupResult.folderLabel ? ` in ${preUpdateBackupResult.folderLabel}` : ''}
+          </div>
+        )}
+
+        {preUpdateBackupResult &&
+          !preUpdateBackupResult.saved &&
+          checkResult?.updateKind === 'native_apk' && (
+            <div className="mb-3 p-3 bg-amber-50 border border-amber-200 rounded-xl text-[11px] text-amber-900">
+              {preUpdateBackupResult.folderSelected
+                ? `Could not auto-save pre-update safety backup (${preUpdateBackupResult.error || 'folder unreachable'}). Existing app data stays preserved on compatible updates.`
+                : 'Tip: Select a Backup Folder in Settings › Backup & Restore to keep automatic safety copies before future APK upgrades.'}
+            </div>
+          )}
 
         {/* Phase 1: Checking */}
         {phase === 'checking' && (
@@ -670,6 +712,23 @@ export const AppUpdateModal: React.FC<AppUpdateModalProps> = ({
                 <p className="text-xs text-rose-800">{errorMessage}</p>
               </div>
             </div>
+
+            {/signing migration|signing certificate/i.test(errorMessage) && (
+              <div className="p-3.5 bg-amber-50 border border-amber-200 rounded-2xl text-xs text-amber-950 space-y-1.5">
+                <p className="font-bold text-amber-900">Safe One-Time Migration Steps</p>
+                <ol className="list-decimal pl-4 space-y-1 text-amber-900">
+                  <li>
+                    Open <strong>Settings &rsaquo; Backup &amp; Restore</strong> and save a verified backup to your folder.
+                  </li>
+                  <li>
+                    Install the new permanently signed release APK once (needed only once when moving off an older temporary-key build).
+                  </li>
+                  <li>
+                    Restore your saved backup — every future update installs automatically in-place.
+                  </li>
+                </ol>
+              </div>
+            )}
 
             <div className="flex gap-2.5">
               <button

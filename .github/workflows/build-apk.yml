@@ -7,17 +7,106 @@ on:
       - master
   workflow_dispatch:
 
+concurrency:
+  group: build-khatapos-apk-${{ github.ref }}
+  cancel-in-progress: false
+
 permissions:
   contents: write
 
 jobs:
   build-apk:
-    name: Build Android APK
+    name: Build Signed Release APK & OTA Bundle
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Verify permanent release signing identity is configured
+        env:
+          HAS_KS_B64: ${{ secrets.KEYSTORE_BASE64 != '' }}
+          HAS_KS_PW: ${{ secrets.KEYSTORE_PASSWORD != '' }}
+          HAS_KEY_ALIAS: ${{ secrets.KEY_ALIAS != '' }}
+          HAS_KEY_PW: ${{ secrets.KEY_PASSWORD != '' }}
+        run: |
+          set +x
+          if [ "$HAS_KS_B64" != "true" ] || [ "$HAS_KS_PW" != "true" ] || [ "$HAS_KEY_ALIAS" != "true" ] || [ "$HAS_KEY_PW" != "true" ]; then
+            echo "::error::Permanent Android release signing secrets are missing (KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD). Run the 'One-Time Permanent Signing Setup' workflow once or configure those 4 GitHub Secrets. Refusing to generate a temporary keystore or build with a debug key."
+            exit 1
+          fi
+
+      - name: Resolve monotonic Android versionCode
+        id: versioning
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO_SLUG: ${{ github.repository }}
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          node <<'EOF'
+          const fs = require('node:fs');
+
+          async function fetchJson(url, token) {
+            try {
+              const res = await fetch(url, {
+                headers: {
+                  Accept: 'application/vnd.github+json',
+                  Authorization: `Bearer ${token}`,
+                  'User-Agent': 'KhataPOS-CI-Versioning',
+                },
+              });
+              if (!res.ok) return null;
+              return await res.json();
+            } catch {
+              return null;
+            }
+          }
+
+          (async () => {
+            const repo = process.env.REPO_SLUG;
+            const token = process.env.GITHUB_TOKEN;
+            const runNum = Math.max(1, Number.parseInt(process.env.RUN_NUMBER || '1', 10) || 1);
+
+            let maxPublished = 0;
+
+            const latestRel = await fetchJson(
+              `https://api.github.com/repos/${repo}/releases/latest`,
+              token
+            );
+            if (latestRel) {
+              const text = `${latestRel.name || ''}\n${latestRel.body || ''}`;
+              const match = /\b(?:build|versionCode)\s*[:#]?\s*`?(\d+)`?/i.exec(text);
+              if (match) {
+                const parsed = Number.parseInt(match[1], 10);
+                if (Number.isFinite(parsed) && parsed > maxPublished) {
+                  maxPublished = parsed;
+                }
+              }
+            }
+
+            const otaMeta = await fetchJson(
+              `https://api.github.com/repos/${repo}/contents/khatapos-ota-manifest.json?ref=ota-live`,
+              token
+            );
+            if (otaMeta && otaMeta.content) {
+              try {
+                const decoded = JSON.parse(Buffer.from(otaMeta.content, 'base64').toString('utf8'));
+                if (typeof decoded.buildNumber === 'number' && decoded.buildNumber > maxPublished) {
+                  maxPublished = decoded.buildNumber;
+                }
+              } catch {
+                // Ignore unparseable legacy manifest
+              }
+            }
+
+            const nextCode = Math.max(runNum, maxPublished + 1);
+            const nextName = `1.0.${nextCode}`;
+
+            fs.appendFileSync(process.env.GITHUB_OUTPUT, `version_code=${nextCode}\nversion_name=${nextName}\n`);
+            fs.appendFileSync(process.env.GITHUB_ENV, `ANDROID_VERSION_CODE=${nextCode}\nANDROID_VERSION_NAME=${nextName}\n`);
+            console.log(`Resolved KhataPOS version ${nextName} (versionCode=${nextCode}, priorMax=${maxPublished})`);
+          })();
+          EOF
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -29,28 +118,33 @@ jobs:
 
       - name: Build web app
         env:
-          VITE_APP_VERSION: 1.0.${{ github.run_number }}
+          VITE_APP_VERSION: ${{ steps.versioning.outputs.version_name }}
+          VITE_UPDATE_REPO: ${{ github.repository }}
         run: npm run build
 
       - name: Generate OTA Delta Manifest & Bundle
         env:
-          ANDROID_VERSION_CODE: ${{ github.run_number }}
-          ANDROID_VERSION_NAME: 1.0.${{ github.run_number }}
           MIN_NATIVE_VERSION_CODE: 1
         run: node scripts/generate-ota-manifest.mjs
 
       - name: Publish OTA Live Delta Branch
         run: |
+          set +x
           cd ota-output/ota-live
           git init -q
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
-          git commit -q -m "OTA Live Bundle v1.0.${{ github.run_number }} (Build ${{ github.run_number }})"
+          git commit -q -m "OTA Live Bundle v${ANDROID_VERSION_NAME} (Build ${ANDROID_VERSION_CODE})"
           git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" HEAD:refs/heads/ota-live
 
-      - name: Sync Capacitor Android assets
-        run: npx cap sync android
+      - name: Sync Capacitor Android & stamp native compatibility hash
+        id: native_compat
+        run: |
+          npx cap sync android
+          node scripts/compute-native-compat.mjs --write-asset
+          HASH="$(node -e "import('./scripts/compute-native-compat.mjs').then(m => console.log(m.computeNativeCompatInfo().nativeCompatHash))")"
+          echo "hash=$HASH" >> "$GITHUB_OUTPUT"
 
       - name: Set up Java 21
         uses: actions/setup-java@v4
@@ -58,42 +152,42 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
 
-      - name: Make Gradle wrapper executable
-        run: chmod +x android/gradlew
-
-      - name: Configure consistent APK signing
-        id: signing
+      - name: Prepare permanent release keystore
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
-            echo "$KEYSTORE_BASE64" | base64 -d > android/app/release.keystore
-            echo "KEYSTORE_PATH=release.keystore" >> "$GITHUB_ENV"
-            echo "build_task=assembleRelease" >> "$GITHUB_OUTPUT"
-            echo "apk_path=android/app/build/outputs/apk/release/app-release.apk" >> "$GITHUB_OUTPUT"
-            echo "Signed release APK mode enabled."
-          else
-            keytool -list -keystore android/app/debug.keystore -storepass android >/dev/null
-            echo "build_task=assembleDebug" >> "$GITHUB_OUTPUT"
-            echo "apk_path=android/app/build/outputs/apk/debug/app-debug.apk" >> "$GITHUB_OUTPUT"
-            echo "Consistent repository debug keystore signing enabled."
-          fi
+          set -euo pipefail
+          set +x
+          chmod +x android/gradlew
+          printf '%s' "$KEYSTORE_BASE64" | tr -d '\r\n' | base64 -d > android/app/release.keystore
+          keytool -list -keystore android/app/release.keystore -storepass "$KEYSTORE_PASSWORD" -alias "$KEY_ALIAS" >/dev/null
+          PUBLIC_SHA256="$(keytool -list -v -keystore android/app/release.keystore -storepass "$KEYSTORE_PASSWORD" -alias "$KEY_ALIAS" 2>/dev/null | grep -m1 'SHA256:' | sed 's/.*SHA256:[[:space:]]*//')"
+          echo "Using permanent release signing identity (public SHA-256: $PUBLIC_SHA256)"
+          echo "KEYSTORE_PATH=release.keystore" >> "$GITHUB_ENV"
 
-      - name: Build Android APK
+      - name: Build permanently signed Android Release APK
         working-directory: android
         env:
-          ANDROID_VERSION_CODE: ${{ github.run_number }}
-          ANDROID_VERSION_NAME: 1.0.${{ github.run_number }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: ./gradlew ${{ steps.signing.outputs.build_task }} --no-daemon
+        run: ./gradlew assembleRelease --no-daemon
 
-      - name: Prepare KhataPOS.apk
-        run: cp "${{ steps.signing.outputs.apk_path }}" KhataPOS.apk
+      - name: Verify signed APK and prepare KhataPOS.apk
+        run: |
+          APK_OUT="android/app/build/outputs/apk/release/app-release.apk"
+          if [ ! -f "$APK_OUT" ]; then
+            echo "::error::Signed release APK was not generated at $APK_OUT"
+            exit 1
+          fi
+          keytool -printcert -jarfile "$APK_OUT" | grep -E 'Owner:|SHA256:' | head -n 4
+          cp "$APK_OUT" KhataPOS.apk
+
+      - name: Clean up decoded keystore immediately
+        if: always()
+        run: rm -f android/app/release.keystore android/keystore.properties
 
       - name: Upload KhataPOS APK Artifact
         uses: actions/upload-artifact@v4
@@ -106,11 +200,12 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest-apk
-          name: KhataPOS Android APK v1.0.${{ github.run_number }}
+          name: KhataPOS Android APK v${{ steps.versioning.outputs.version_name }}
           body: |
-            Latest automated build for **KhataPOS**.
-            Version: `v1.0.${{ github.run_number }}` (Build `${{ github.run_number }}`)
-            In-app Auto Update downloads only changed files in the background and updates seamlessly while preserving all Khata data.
+            Automated signed release build for **KhataPOS** (`com.khatapos.app`).
+            - Version: `v${{ steps.versioning.outputs.version_name }}` (Build `${{ steps.versioning.outputs.version_code }}`)
+            - Native Compatibility Hash: `${{ steps.native_compat.outputs.hash }}`
+            - Auto Update downloads only changed web files in background when native components match, and triggers in-place APK upgrades only when native Android files change.
           files: |
             KhataPOS.apk
             ota-output/khatapos-ota-manifest.json

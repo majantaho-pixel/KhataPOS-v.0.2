@@ -60,6 +60,23 @@ android {
     }
 }
 
+gradle.taskGraph.whenReady { graph ->
+    def runningReleaseTask = graph.allTasks.any { task ->
+        task.project == project &&
+        task.name.toLowerCase().contains('release') &&
+        (task.name.toLowerCase().contains('assemble') ||
+         task.name.toLowerCase().contains('bundle') ||
+         task.name.toLowerCase().contains('package'))
+    }
+    if (runningReleaseTask && !hasReleaseSigning) {
+        throw new GradleException(
+            "Permanent release signing credentials are required for release builds. " +
+            "Configure KEYSTORE_BASE64 / KEYSTORE_PATH, KEYSTORE_PASSWORD, KEY_ALIAS, and KEY_PASSWORD " +
+            "(or android/keystore.properties). Refusing to output an unsigned or temporary-signed APK."
+        )
+    }
+}
+
 repositories {
     flatDir{
         dirs '../capacitor-cordova-android-plugins/src/main/libs', 'libs'

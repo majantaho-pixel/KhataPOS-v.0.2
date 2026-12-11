@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
+import { computeNativeCompatInfo } from './compute-native-compat.mjs';
 
 const ROOT_DIR = process.cwd();
 const DIST_DIR = path.resolve(ROOT_DIR, 'dist');
@@ -166,11 +167,14 @@ function main() {
     fs.writeFileSync(liveTarget, data);
   }
 
+  const nativeCompat = computeNativeCompatInfo(ROOT_DIR);
+
   const manifest = {
     schemaVersion: 1,
     versionName: VERSION_NAME,
     buildNumber: BUILD_NUMBER,
     minNativeVersionCode: MIN_NATIVE_VERSION_CODE,
+    nativeCompatHash: nativeCompat.nativeCompatHash,
     bundleHash: bundleDigest.digest('hex'),
     publishedAt: new Date().toISOString(),
     totalBytes,
@@ -187,7 +191,7 @@ function main() {
   fs.writeFileSync(path.join(OUT_DIR, 'khatapos-web-bundle.zip'), zipBuf);
 
   console.log(
-    `Generated OTA bundle: ${manifestFiles.length} files (${Math.round(totalBytes / 1024)} KB raw, ${Math.round(zipBuf.length / 1024)} KB zip), build #${BUILD_NUMBER}`
+    `Generated OTA bundle: ${manifestFiles.length} files (${Math.round(totalBytes / 1024)} KB raw, ${Math.round(zipBuf.length / 1024)} KB zip), build #${BUILD_NUMBER}, nativeCompat ${nativeCompat.nativeCompatHash.slice(0, 12)}`
   );
 }
 

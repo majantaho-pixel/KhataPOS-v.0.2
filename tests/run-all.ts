@@ -62,10 +62,19 @@ import {
   sortPosProducts,
 } from '../src/utils/recordsMetrics.ts';
 import {
+  buildCustomerRateListEntries,
   buildRateListLayoutPlan,
   createRateListPdfBlob,
   SINGLE_PAGE_LEGIBLE_CAPACITY,
 } from '../src/utils/rateListPdf.ts';
+import {
+  buildCompleteBackupEnvelope,
+  classifyBackupFilename,
+  formatBackupFileSize,
+  formatBackupTimestampFilename,
+  parseAndVerifyBackupPayload,
+  sortBackupFilesNewestFirst,
+} from '../src/utils/backupStorage.ts';
 import {
   allocateFifoCostForLine,
   applyProductSaveToLots,
@@ -2119,6 +2128,329 @@ async function runTests(): Promise<void> {
       });
       assert.equal(webEval.updateKind, 'pwa_sw');
       assert.equal(webEval.updateAvailable, true);
+    });
+
+    await test('Local Mode gates cloud connection check and uses zero required env vars', async () => {
+      const cfg = readServerConfig({});
+      assert.equal(cfg.operatingMode, 'local');
+      assert.equal(cfg.effectiveDbKind, 'sqlite');
+      assert.equal(cfg.effectiveStorageKind, 'local_fs');
+
+      const appSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/App.tsx'), 'utf8');
+      assert.ok(appSrc.includes('if (!simulatedOffline && !browserOffline && stateRef.current.account)'));
+      assert.equal(appSrc.includes('useEffect(() => {\n    let active = true;\n    void testFirestoreConnection();'), false);
+    });
+
+    await test('Upgraded Rate List PDF builds bordered structured customer entries, handles RTL Urdu, and generates valid PDF bytes', async () => {
+      const mixedProducts: Product[] = [
+        { id: 'r1', name: 'Basmati Rice Super', type: 'loose', price: 320, costPrice: 280, stock: 50, lowLimit: 5 },
+        { id: 'r2', name: 'آٹا چکی 10 کلو', type: 'packed', price: 1150, costPrice: 1050, stock: 12, lowLimit: 2 },
+        { id: 'r3', name: 'Cooking Oil 1L', type: 'packed', price: 540, costPrice: 500, stock: 25, lowLimit: 4 },
+      ];
+      const entries = buildCustomerRateListEntries(mixedProducts);
+      assert.equal(entries.length, 3);
+      assert.equal(entries[0].unit, 'KG');
+      assert.equal(entries.some((e) => e.name === 'آٹا چکی 10 کلو' && e.unit === 'Item'), true);
+
+      // Single item should populate leftColumn and leave rightColumn empty so no blank right table is rendered
+      const singlePlan = buildRateListLayoutPlan({ products: [mixedProducts[0]], shopName: 'Al-Madina Kirana' });
+      assert.equal(singlePlan.pages.length, 1);
+      assert.equal(singlePlan.pages[0].leftColumn.length, 1);
+      assert.equal(singlePlan.pages[0].rightColumn.length, 0);
+
+      // Pure Latin-1 vector PDF output check
+      const latinPlan = buildRateListLayoutPlan({
+        products: [mixedProducts[0], mixedProducts[2]],
+        shopName: 'Madina General Store',
+      });
+      const { blob } = createRateListPdfBlob(latinPlan);
+      const pdfBytes = new Uint8Array(await blob.arrayBuffer());
+      const header = Buffer.from(pdfBytes.slice(0, 5)).toString('ascii');
+      assert.equal(header, '%PDF-');
+    });
+
+    await test('Persistent folder backup creates non-overwriting timestamps, includes attachments, verifies SHA-256 integrity, and supports legacy v1 restore', async () => {
+      const sampleDate = new Date(2026, 11, 11, 14, 5, 9);
+      const existing = new Set<string>(['KhataPOS_Backup_2026-12-11_14-05-09.json']);
+      const uniqueName = formatBackupTimestampFilename(sampleDate, 'manual', existing);
+      assert.equal(uniqueName, 'KhataPOS_Backup_2026-12-11_14-05-09_02.json');
+
+      const safetyName = formatBackupTimestampFilename(sampleDate, 'pre_restore_safety');
+      assert.equal(safetyName, 'KhataPOS_PreRestore_Safety_2026-12-11_14-05-09.json');
+      assert.equal(classifyBackupFilename(uniqueName), 'manual');
+      assert.equal(classifyBackupFilename(safetyName), 'safety');
+      assert.equal(formatBackupFileSize(2048), '2.0 KB');
+
+      const baseState = createEmptyStoreState();
+      const populatedState = {
+        ...baseState,
+        shopName: 'MashaAllah Kirana',
+        storeId: 'store_backup_01',
+        syncSecret: 'TOP_SECRET_DO_NOT_EXPORT',
+        security: {
+          pinHash: 'secret-pin-hash',
+          biometricEnabled: true,
+          webCredentialId: 'secret-webauthn-id',
+          appLockEnabled: true,
+          recoveryCodeHash: 'secret-recovery-hash',
+          failedAttempts: 0,
+          lockoutUntil: 0,
+        },
+        products: [
+          { id: 'p_1', name: 'Sugar', type: 'loose' as const, price: 160, costPrice: 145, stock: 40, lowLimit: 5 },
+        ],
+        customers: [
+          {
+            id: 'c_1',
+            name: 'Imran Khan',
+            phone: '03001112233',
+            portalCode: 'CUS-1111',
+            balance: 500,
+            ledger: [
+              { id: 'l_1', type: 'bill' as const, date: '2026-12-11T10:00:00.000Z', amount: 500, itemsSummary: 'Sugar 3kg' },
+            ],
+          },
+        ],
+        bills: [
+          {
+            id: 'B-1001',
+            date: '2026-12-11T10:00:00.000Z',
+            paymentMode: 'Udhar' as const,
+            customerId: 'c_1',
+            customerName: 'Imran Khan',
+            total: 500,
+            paidAmount: 0,
+            items: [
+              { name: 'Sugar', productId: 'p_1', type: 'loose' as const, qty: 3.125, qtyLabel: '3.125 kg', rate: 160, total: 500 },
+            ],
+          },
+        ],
+      };
+
+      const sampleAttachments = [
+        {
+          id: 'att_backup_1',
+          customerId: 'c_1',
+          transactionId: 'l_1',
+          type: 'MANUAL_UDHAR_BILL' as const,
+          mimeType: 'image/jpeg',
+          dataUrl: SAMPLE_JPEG_DATA_URL,
+          width: 400,
+          height: 600,
+          createdAt: '2026-12-11T10:01:00.000Z',
+          syncStatus: 'pending' as const,
+        },
+      ];
+
+      const { envelope, jsonContent } = await buildCompleteBackupEnvelope({
+        state: populatedState,
+        attachments: sampleAttachments,
+        appVersion: '1.0.99',
+        kind: 'manual',
+        now: sampleDate,
+      });
+
+      assert.equal(envelope.format, 'khatapos-backup');
+      assert.equal(envelope.schemaVersion, 2);
+      assert.equal(envelope.attachments.length, 1);
+      assert.equal(jsonContent.includes('TOP_SECRET_DO_NOT_EXPORT'), false);
+      assert.equal(jsonContent.includes('secret-pin-hash'), false);
+      assert.equal(jsonContent.includes('secret-recovery-hash'), false);
+      assert.equal(jsonContent.includes('secret-webauthn-id'), false);
+
+      // Valid v2 envelope verification passes
+      const verified = await parseAndVerifyBackupPayload(jsonContent);
+      assert.equal(verified.ok, true);
+      if (verified.ok) {
+        assert.equal(verified.schemaVersion, 2);
+        assert.equal(verified.summary.products, 1);
+        assert.equal(verified.summary.customers, 1);
+        assert.equal(verified.summary.bills, 1);
+        assert.equal(verified.summary.attachments, 1);
+        assert.equal(verified.attachments[0].id, 'att_backup_1');
+      }
+
+      // Tampered payload fails SHA-256 integrity verification cleanly
+      const tamperedObj = JSON.parse(jsonContent);
+      tamperedObj.data.shopName = 'Tampered Shop';
+      const tamperedCheck = await parseAndVerifyBackupPayload(JSON.stringify(tamperedObj));
+      assert.equal(tamperedCheck.ok, false);
+
+      // Legacy v1 raw backup restores cleanly with 0 attachments
+      const { security: _s, syncSecret: _sec, ...legacyRaw } = populatedState;
+      const legacyCheck = await parseAndVerifyBackupPayload(JSON.stringify(legacyRaw));
+      assert.equal(legacyCheck.ok, true);
+      if (legacyCheck.ok) {
+        assert.equal(legacyCheck.schemaVersion, 1);
+        assert.equal(legacyCheck.attachments.length, 0);
+        assert.equal(legacyCheck.state.products.length, 1);
+      }
+
+      // History sorting puts newest backups first
+      const sorted = sortBackupFilesNewestFirst([
+        { id: '1', fileName: 'KhataPOS_Backup_2026-12-10_08-00-00.json', documentUri: '1', sizeBytes: 100, lastModified: 1000, createdAtIso: '', kind: 'manual' },
+        { id: '2', fileName: 'KhataPOS_Backup_2026-12-11_09-00-00.json', documentUri: '2', sizeBytes: 120, lastModified: 3000, createdAtIso: '', kind: 'manual' },
+        { id: '3', fileName: 'KhataPOS_PreRestore_Safety_2026-12-11_08-30-00.json', documentUri: '3', sizeBytes: 110, lastModified: 2000, createdAtIso: '', kind: 'safety' },
+      ]);
+      assert.deepEqual(
+        sorted.map((s) => s.id),
+        ['2', '3', '1']
+      );
+    });
+
+    await test('Permanent signing workflows, Gradle release guard, and nativeCompatHash web-vs-native routing enforce update safety', async () => {
+      const compatMod = await import('../scripts/compute-native-compat.mjs');
+      const { computeNativeCompatInfo } = compatMod as {
+        computeNativeCompatInfo: (rootDir: string) => {
+          nativeCompatHash: string;
+          fileCount: number;
+          capacitorDeps: Record<string, string>;
+        };
+      };
+
+      // Build isolated fixture directory to verify web edits don't mutate nativeCompatHash while native edits do
+      const compatTmp = fs.mkdtempSync(path.join(os.tmpdir(), 'khatapos-compat-'));
+      try {
+        fs.mkdirSync(path.join(compatTmp, 'android/app/src/main/java/com/khatapos/app'), {
+          recursive: true,
+        });
+        fs.mkdirSync(path.join(compatTmp, 'android/app/src/main/assets/public'), {
+          recursive: true,
+        });
+        fs.mkdirSync(path.join(compatTmp, 'src'), { recursive: true });
+
+        fs.writeFileSync(
+          path.join(compatTmp, 'package.json'),
+          JSON.stringify({
+            dependencies: { '@capacitor/core': '^8.0.0', '@capacitor/android': '^8.0.0' },
+          })
+        );
+        fs.writeFileSync(
+          path.join(compatTmp, 'capacitor.config.json'),
+          JSON.stringify({ appId: 'com.khatapos.app', appName: 'KhataPOS' })
+        );
+        fs.writeFileSync(path.join(compatTmp, 'android/app/build.gradle'), 'applicationId "com.khatapos.app"');
+        fs.writeFileSync(
+          path.join(compatTmp, 'android/app/src/main/java/com/khatapos/app/MainActivity.java'),
+          'class MainActivity {}'
+        );
+        fs.writeFileSync(path.join(compatTmp, 'src/App.tsx'), 'export const v = 1;');
+        fs.writeFileSync(path.join(compatTmp, 'android/app/src/main/assets/public/index.html'), '<h1>v1</h1>');
+
+        const baseCompat = computeNativeCompatInfo(compatTmp);
+        assert.match(baseCompat.nativeCompatHash, /^[a-f0-9]{64}$/);
+        assert.equal(baseCompat.fileCount, 3);
+
+        // Changing web source or synced web asset MUST keep nativeCompatHash identical (OTA delta applies)
+        fs.writeFileSync(path.join(compatTmp, 'src/App.tsx'), 'export const v = 2;');
+        fs.writeFileSync(path.join(compatTmp, 'android/app/src/main/assets/public/index.html'), '<h1>v2</h1>');
+        const afterWebEdit = computeNativeCompatInfo(compatTmp);
+        assert.equal(afterWebEdit.nativeCompatHash, baseCompat.nativeCompatHash);
+
+        // Changing a Java native file or @capacitor/* dep MUST change nativeCompatHash (triggers native_apk)
+        fs.writeFileSync(
+          path.join(compatTmp, 'android/app/src/main/java/com/khatapos/app/MainActivity.java'),
+          'class MainActivity { int x = 1; }'
+        );
+        const afterJavaEdit = computeNativeCompatInfo(compatTmp);
+        assert.notEqual(afterJavaEdit.nativeCompatHash, baseCompat.nativeCompatHash);
+      } finally {
+        fs.rmSync(compatTmp, { recursive: true, force: true });
+      }
+
+      // evaluateUpdateStatus routes matching nativeCompatHash to ota_delta and mismatched hash to native_apk
+      const hashInstalled = '1'.repeat(64);
+      const hashChanged = '2'.repeat(64);
+      const sampleFiles = [
+        { path: 'index.html', sha256: 'a'.repeat(64), size: 1024 },
+      ];
+      const baseManifest = {
+        schemaVersion: 1,
+        versionName: '1.0.30',
+        buildNumber: 30,
+        minNativeVersionCode: 1,
+        nativeCompatHash: hashInstalled,
+        bundleHash: 'b'.repeat(64),
+        publishedAt: '2026-12-11T10:00:00Z',
+        totalBytes: 1024,
+        rawBaseUrl: 'https://raw.githubusercontent.com/majantaho-pixel/KhataPOS-v.0.2/ota-live',
+        files: sampleFiles,
+      };
+      assert.equal(isValidOtaManifest(baseManifest), true);
+      assert.equal(
+        isValidOtaManifest({ ...baseManifest, nativeCompatHash: 'not-a-sha' }),
+        false
+      );
+
+      const apkAsset = {
+        id: 9001,
+        name: 'KhataPOS.apk',
+        browser_download_url:
+          'https://github.com/majantaho-pixel/KhataPOS-v.0.2/releases/download/latest-apk/KhataPOS.apk',
+        size: 12_000_000,
+        updated_at: '2026-12-11T10:00:00Z',
+      };
+      const installedNative = {
+        isNativeAndroid: true,
+        nativePluginAvailable: true,
+        otaSupported: true,
+        packageName: 'com.khatapos.app',
+        versionName: '1.0.20',
+        versionCode: 20,
+        lastUpdateTime: Date.parse('2026-12-10T10:00:00Z'),
+        canRequestPackageInstalls: true,
+        installedAssetId: null,
+        nativeCompatHash: hashInstalled,
+        activeOtaVersionName: '1.0.25',
+        activeOtaBuildNumber: 25,
+        activeOtaBundleHash: 'c'.repeat(64),
+      };
+
+      const otaChoice = evaluateUpdateStatus({
+        repo: 'majantaho-pixel/KhataPOS-v.0.2',
+        installed: installedNative,
+        release: { tag_name: 'latest-apk', assets: [apkAsset] },
+        otaManifest: baseManifest,
+      });
+      assert.equal(otaChoice.updateAvailable, true);
+      assert.equal(otaChoice.updateKind, 'ota_delta');
+
+      const apkChoice = evaluateUpdateStatus({
+        repo: 'majantaho-pixel/KhataPOS-v.0.2',
+        installed: installedNative,
+        release: { tag_name: 'latest-apk', assets: [apkAsset] },
+        otaManifest: { ...baseManifest, nativeCompatHash: hashChanged },
+      });
+      assert.equal(apkChoice.updateAvailable, true);
+      assert.equal(apkChoice.updateKind, 'native_apk');
+
+      // Validate Gradle & GitHub workflow signing invariants on disk
+      const gradleSrc = fs.readFileSync(
+        path.resolve(process.cwd(), 'android/app/build.gradle'),
+        'utf8'
+      );
+      assert.ok(gradleSrc.includes('applicationId "com.khatapos.app"'));
+      assert.ok(gradleSrc.includes('GradleException'));
+
+      const setupWorkflow = fs.readFileSync(
+        path.resolve(process.cwd(), '.github/workflows/setup-signing.yml'),
+        'utf8'
+      );
+      assert.ok(setupWorkflow.includes('already_configured=true'));
+      assert.ok(setupWorkflow.includes('::add-mask::'));
+      assert.ok(setupWorkflow.includes('gh secret set KEYSTORE_BASE64'));
+
+      const buildWorkflow = fs.readFileSync(
+        path.resolve(process.cwd(), '.github/workflows/build-apk.yml'),
+        'utf8'
+      );
+      assert.ok(buildWorkflow.includes('VITE_UPDATE_REPO: ${{ github.repository }}'));
+      assert.ok(buildWorkflow.includes('ANDROID_VERSION_CODE'));
+      assert.ok(buildWorkflow.includes('compute-native-compat.mjs --write-asset'));
+      assert.ok(buildWorkflow.includes('assembleRelease'));
+      assert.ok(buildWorkflow.includes('rm -f android/app/release.keystore'));
+      assert.equal(buildWorkflow.includes('assembleDebug'), false);
+      assert.equal(buildWorkflow.includes('keytool -genkeypair'), false);
     });
 
     console.log(`\nAll ${passed} KhataPOS automated tests passed!`);

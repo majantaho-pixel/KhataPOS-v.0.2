@@ -2,8 +2,12 @@ package com.khatapos.app;
 
 import android.app.Activity;
 import android.content.ClipData;
+import android.content.ContentResolver;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.UriPermission;
+import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
@@ -12,6 +16,7 @@ import android.graphics.Paint;
 import android.graphics.RectF;
 import android.graphics.pdf.PdfDocument;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.CancellationSignal;
 import android.os.ParcelFileDescriptor;
@@ -21,26 +26,41 @@ import android.print.PrintDocumentAdapter;
 import android.print.PrintDocumentInfo;
 import android.print.PrintManager;
 import android.print.pdf.PrintedPdfDocument;
+import android.provider.DocumentsContract;
+import android.provider.OpenableColumns;
 import android.util.Base64;
 import androidx.activity.result.ActivityResult;
 import androidx.core.content.FileProvider;
+import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
 
 @CapacitorPlugin(name = "ReceiptBridge")
 public class ReceiptBridgePlugin extends Plugin {
 
     private static final int MAX_DECODED_BYTES = 12 * 1024 * 1024;
+    private static final int MAX_BACKUP_BYTES = 48 * 1024 * 1024;
     private static final long CACHE_TTL_MS = 24L * 60L * 60L * 1000L;
+    private static final String BACKUP_PREFS_NAME = "khatapos_backup_prefs";
+    private static final String PREF_BACKUP_FOLDER_URI = "backup_folder_uri";
+    private static final String PREF_BACKUP_FOLDER_LABEL = "backup_folder_label";
 
     private static byte[] decodeBase64Payload(String rawInput) {
         if (rawInput == null || rawInput.trim().isEmpty()) {
@@ -86,6 +106,675 @@ public class ReceiptBridgePlugin extends Plugin {
                 file.delete();
             }
         }
+    }
+
+    private SharedPreferences getBackupPrefs() {
+        return getContext().getSharedPreferences(BACKUP_PREFS_NAME, Context.MODE_PRIVATE);
+    }
+
+    private static String formatTreeDocLabel(String treeDocId, String queriedName) {
+        if (queriedName != null && !queriedName.trim().isEmpty()) {
+            if (treeDocId != null && treeDocId.startsWith("primary:")) {
+                String rel = treeDocId.substring("primary:".length());
+                if (!rel.isEmpty()) {
+                    return "Internal Storage / " + rel;
+                }
+            }
+            return queriedName.trim();
+        }
+        if (treeDocId != null && !treeDocId.trim().isEmpty()) {
+            if (treeDocId.startsWith("primary:")) {
+                String rel = treeDocId.substring("primary:".length());
+                return rel.isEmpty() ? "Internal Storage" : "Internal Storage / " + rel;
+            }
+            int colon = treeDocId.indexOf(':');
+            if (colon >= 0 && colon + 1 < treeDocId.length()) {
+                return treeDocId.substring(colon + 1);
+            }
+            return treeDocId;
+        }
+        return "Selected Backup Folder";
+    }
+
+    private static final class FolderVerificationResult {
+        final boolean accessible;
+        final String folderLabel;
+        final String error;
+
+        FolderVerificationResult(boolean accessible, String folderLabel, String error) {
+            this.accessible = accessible;
+            this.folderLabel = folderLabel;
+            this.error = error;
+        }
+    }
+
+    private FolderVerificationResult verifyTreeUriAccessible(Uri treeUri) {
+        if (treeUri == null) {
+            return new FolderVerificationResult(false, "", "No backup folder selected.");
+        }
+
+        ContentResolver resolver = getContext().getContentResolver();
+        boolean hasPersistedRead = false;
+        boolean hasPersistedWrite = false;
+        String targetStr = treeUri.toString();
+        for (UriPermission perm : resolver.getPersistedUriPermissions()) {
+            if (perm.getUri() != null && targetStr.equals(perm.getUri().toString())) {
+                hasPersistedRead = perm.isReadPermission();
+                hasPersistedWrite = perm.isWritePermission();
+                break;
+            }
+        }
+        if (!hasPersistedRead || !hasPersistedWrite) {
+            return new FolderVerificationResult(
+                false,
+                "",
+                "Folder read/write permission was revoked. Please select the backup folder again."
+            );
+        }
+
+        try {
+            String treeDocId = DocumentsContract.getTreeDocumentId(treeUri);
+            Uri docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, treeDocId);
+            String[] docProjection = new String[] {
+                DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                DocumentsContract.Document.COLUMN_MIME_TYPE,
+                DocumentsContract.Document.COLUMN_FLAGS
+            };
+
+            String queriedName = null;
+            String mimeType = null;
+            int flags = -1;
+            try (Cursor cursor = resolver.query(docUri, docProjection, null, null, null)) {
+                if (cursor == null || !cursor.moveToFirst()) {
+                    return new FolderVerificationResult(
+                        false,
+                        "",
+                        "Backup folder no longer exists or cannot be opened."
+                    );
+                }
+                int nameIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME);
+                if (nameIdx >= 0 && !cursor.isNull(nameIdx)) {
+                    queriedName = cursor.getString(nameIdx);
+                }
+                int mimeIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE);
+                if (mimeIdx >= 0 && !cursor.isNull(mimeIdx)) {
+                    mimeType = cursor.getString(mimeIdx);
+                }
+                int flagsIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_FLAGS);
+                if (flagsIdx >= 0 && !cursor.isNull(flagsIdx)) {
+                    flags = cursor.getInt(flagsIdx);
+                }
+            }
+
+            if (mimeType != null && !DocumentsContract.Document.MIME_TYPE_DIR.equals(mimeType)) {
+                return new FolderVerificationResult(
+                    false,
+                    "",
+                    "Selected backup path is not a folder."
+                );
+            }
+            if (flags >= 0 && (flags & DocumentsContract.Document.FLAG_DIR_SUPPORTS_CREATE) == 0) {
+                return new FolderVerificationResult(
+                    false,
+                    "",
+                    "Selected folder is read-only. Choose a writable folder such as Documents or Downloads."
+                );
+            }
+
+            // Verify child directory listing works
+            Uri childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, treeDocId);
+            try (Cursor childCursor = resolver.query(
+                childrenUri,
+                new String[] { DocumentsContract.Document.COLUMN_DOCUMENT_ID },
+                null,
+                null,
+                null
+            )) {
+                if (childCursor == null) {
+                    return new FolderVerificationResult(
+                        false,
+                        "",
+                        "Unable to list files inside the selected backup folder."
+                    );
+                }
+            }
+
+            return new FolderVerificationResult(
+                true,
+                formatTreeDocLabel(treeDocId, queriedName),
+                ""
+            );
+        } catch (Exception ex) {
+            return new FolderVerificationResult(
+                false,
+                "",
+                "Unable to access backup folder: " + ex.getMessage()
+            );
+        }
+    }
+
+    private static final class FolderBackupEntry {
+        final String documentId;
+        final String documentUri;
+        final String fileName;
+        final long sizeBytes;
+        final long lastModified;
+
+        FolderBackupEntry(
+            String documentId,
+            String documentUri,
+            String fileName,
+            long sizeBytes,
+            long lastModified
+        ) {
+            this.documentId = documentId;
+            this.documentUri = documentUri;
+            this.fileName = fileName;
+            this.sizeBytes = sizeBytes;
+            this.lastModified = lastModified;
+        }
+    }
+
+    private List<FolderBackupEntry> queryJsonBackupsInTree(Uri treeUri) {
+        List<FolderBackupEntry> entries = new ArrayList<>();
+        ContentResolver resolver = getContext().getContentResolver();
+        String treeDocId = DocumentsContract.getTreeDocumentId(treeUri);
+        Uri childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, treeDocId);
+        String[] projection = new String[] {
+            DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+            DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+            DocumentsContract.Document.COLUMN_SIZE,
+            DocumentsContract.Document.COLUMN_LAST_MODIFIED,
+            DocumentsContract.Document.COLUMN_MIME_TYPE
+        };
+
+        try (Cursor cursor = resolver.query(childrenUri, projection, null, null, null)) {
+            if (cursor == null) {
+                return entries;
+            }
+            int idIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID);
+            int nameIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME);
+            int sizeIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_SIZE);
+            int modIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_LAST_MODIFIED);
+            int mimeIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE);
+
+            while (cursor.moveToNext()) {
+                String docId = idIdx >= 0 ? cursor.getString(idIdx) : null;
+                String displayName = nameIdx >= 0 ? cursor.getString(nameIdx) : null;
+                String mime = mimeIdx >= 0 ? cursor.getString(mimeIdx) : null;
+                long size = sizeIdx >= 0 && !cursor.isNull(sizeIdx) ? cursor.getLong(sizeIdx) : 0L;
+                long modified = modIdx >= 0 && !cursor.isNull(modIdx) ? cursor.getLong(modIdx) : 0L;
+
+                if (docId == null || displayName == null) continue;
+                if (DocumentsContract.Document.MIME_TYPE_DIR.equals(mime)) continue;
+                String trimmedName = displayName.trim();
+                String lower = trimmedName.toLowerCase(Locale.US);
+                if (trimmedName.startsWith(".") || !lower.endsWith(".json")) continue;
+
+                Uri docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId);
+                entries.add(
+                    new FolderBackupEntry(
+                        docId,
+                        docUri.toString(),
+                        trimmedName,
+                        Math.max(0L, size),
+                        Math.max(0L, modified)
+                    )
+                );
+            }
+        }
+
+        Collections.sort(entries, (a, b) -> {
+            int cmp = Long.compare(b.lastModified, a.lastModified);
+            if (cmp != 0) return cmp;
+            return b.fileName.compareToIgnoreCase(a.fileName);
+        });
+        return entries;
+    }
+
+    private String pickNonOverwritingFileName(Uri treeUri, String requestedName) {
+        String safe = sanitizeFileName(requestedName, "KhataPOS_Backup.json");
+        if (!safe.toLowerCase(Locale.US).endsWith(".json")) {
+            safe = safe + ".json";
+        }
+        List<FolderBackupEntry> existing = queryJsonBackupsInTree(treeUri);
+        Set<String> existingLower = new HashSet<>();
+        for (FolderBackupEntry entry : existing) {
+            existingLower.add(entry.fileName.toLowerCase(Locale.US));
+        }
+        if (!existingLower.contains(safe.toLowerCase(Locale.US))) {
+            return safe;
+        }
+        String stem = safe.substring(0, safe.length() - 5);
+        for (int n = 2; n < 1000; n++) {
+            String candidate = stem + "_" + String.format(Locale.US, "%02d", n) + ".json";
+            if (!existingLower.contains(candidate.toLowerCase(Locale.US))) {
+                return candidate;
+            }
+        }
+        return stem + "_" + System.currentTimeMillis() + ".json";
+    }
+
+    @PluginMethod
+    public void getBackupFolderStatus(PluginCall call) {
+        SharedPreferences prefs = getBackupPrefs();
+        String uriStr = prefs.getString(PREF_BACKUP_FOLDER_URI, null);
+        String savedLabel = prefs.getString(PREF_BACKUP_FOLDER_LABEL, "");
+        if (uriStr == null || uriStr.trim().isEmpty()) {
+            JSObject ret = new JSObject();
+            ret.put("configured", false);
+            ret.put("accessible", false);
+            ret.put("folderUri", "");
+            ret.put("folderLabel", "");
+            call.resolve(ret);
+            return;
+        }
+
+        Uri treeUri = Uri.parse(uriStr);
+        FolderVerificationResult check = verifyTreeUriAccessible(treeUri);
+        String label = (check.folderLabel != null && !check.folderLabel.isEmpty())
+            ? check.folderLabel
+            : savedLabel;
+        if (check.accessible && label != null && !label.isEmpty() && !label.equals(savedLabel)) {
+            prefs.edit().putString(PREF_BACKUP_FOLDER_LABEL, label).apply();
+        }
+
+        JSObject ret = new JSObject();
+        ret.put("configured", true);
+        ret.put("accessible", check.accessible);
+        ret.put("folderUri", uriStr);
+        ret.put("folderLabel", label != null ? label : "Selected Backup Folder");
+        if (!check.accessible && check.error != null && !check.error.isEmpty()) {
+            ret.put("error", check.error);
+        }
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void selectBackupFolder(PluginCall call) {
+        if (getActivity() == null) {
+            call.reject("Activity unavailable");
+            return;
+        }
+
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+        intent.addFlags(
+            Intent.FLAG_GRANT_READ_URI_PERMISSION |
+            Intent.FLAG_GRANT_WRITE_URI_PERMISSION |
+            Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION |
+            Intent.FLAG_GRANT_PREFIX_URI_PERMISSION
+        );
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            String existingUriStr = getBackupPrefs().getString(PREF_BACKUP_FOLDER_URI, null);
+            if (existingUriStr != null && !existingUriStr.trim().isEmpty()) {
+                try {
+                    intent.putExtra(DocumentsContract.EXTRA_INITIAL_URI, Uri.parse(existingUriStr));
+                } catch (Exception ignored) {
+                    // Best-effort initial folder hint
+                }
+            }
+        }
+
+        try {
+            startActivityForResult(call, intent, "handleSelectBackupFolderResult");
+        } catch (Exception ex) {
+            call.reject("Unable to open folder selector: " + ex.getMessage());
+        }
+    }
+
+    @ActivityCallback
+    private void handleSelectBackupFolderResult(PluginCall call, ActivityResult result) {
+        if (call == null) {
+            return;
+        }
+        if (result.getResultCode() != Activity.RESULT_OK || result.getData() == null || result.getData().getData() == null) {
+            JSObject ret = new JSObject();
+            ret.put("selected", false);
+            ret.put("cancelled", true);
+            call.resolve(ret);
+            return;
+        }
+
+        Uri treeUri = result.getData().getData();
+        ContentResolver resolver = getContext().getContentResolver();
+        int takeFlags = Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION;
+        try {
+            resolver.takePersistableUriPermission(treeUri, takeFlags);
+        } catch (SecurityException secEx) {
+            int dataFlags = result.getData().getFlags() & takeFlags;
+            if (dataFlags != 0) {
+                try {
+                    resolver.takePersistableUriPermission(treeUri, dataFlags);
+                } catch (SecurityException ignored) {
+                    call.reject("Android denied persistent folder permissions: " + secEx.getMessage());
+                    return;
+                }
+            } else {
+                call.reject("Android denied persistent folder permissions: " + secEx.getMessage());
+                return;
+            }
+        }
+
+        FolderVerificationResult check = verifyTreeUriAccessible(treeUri);
+        if (!check.accessible) {
+            call.reject(check.error != null && !check.error.isEmpty()
+                ? check.error
+                : "Selected backup folder is not readable and writable.");
+            return;
+        }
+
+        String label = check.folderLabel != null && !check.folderLabel.isEmpty()
+            ? check.folderLabel
+            : "Selected Backup Folder";
+        getBackupPrefs()
+            .edit()
+            .putString(PREF_BACKUP_FOLDER_URI, treeUri.toString())
+            .putString(PREF_BACKUP_FOLDER_LABEL, label)
+            .apply();
+
+        JSObject ret = new JSObject();
+        ret.put("selected", true);
+        ret.put("cancelled", false);
+        ret.put("folderUri", treeUri.toString());
+        ret.put("folderLabel", label);
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void saveBackupToFolder(PluginCall call) {
+        final String rawFileName = call.getString("fileName", "KhataPOS_Backup.json");
+        final String jsonContent = call.getString("jsonContent");
+        if (jsonContent == null || jsonContent.trim().isEmpty()) {
+            call.reject("Backup payload is empty.");
+            return;
+        }
+
+        SharedPreferences prefs = getBackupPrefs();
+        final String uriStr = prefs.getString(PREF_BACKUP_FOLDER_URI, null);
+        final String savedLabel = prefs.getString(PREF_BACKUP_FOLDER_LABEL, "");
+        if (uriStr == null || uriStr.trim().isEmpty()) {
+            call.reject("No backup folder selected. Please select a backup folder first.");
+            return;
+        }
+
+        final byte[] payloadBytes = jsonContent.getBytes(StandardCharsets.UTF_8);
+        if (payloadBytes.length == 0 || payloadBytes.length > MAX_BACKUP_BYTES) {
+            call.reject("Backup size is invalid or exceeds storage safety limits.");
+            return;
+        }
+
+        final Uri treeUri = Uri.parse(uriStr);
+        new Thread(() -> {
+            FolderVerificationResult check = verifyTreeUriAccessible(treeUri);
+            if (!check.accessible) {
+                call.reject(check.error != null && !check.error.isEmpty()
+                    ? check.error
+                    : "Backup folder is no longer accessible. Please select a folder again.");
+                return;
+            }
+
+            ContentResolver resolver = getContext().getContentResolver();
+            Uri createdUri = null;
+            try {
+                String uniqueName = pickNonOverwritingFileName(treeUri, rawFileName);
+                Uri parentDocUri = DocumentsContract.buildDocumentUriUsingTree(
+                    treeUri,
+                    DocumentsContract.getTreeDocumentId(treeUri)
+                );
+                createdUri = DocumentsContract.createDocument(
+                    resolver,
+                    parentDocUri,
+                    "application/json",
+                    uniqueName
+                );
+                if (createdUri == null) {
+                    call.reject("Unable to create backup file in selected folder.");
+                    return;
+                }
+
+                try (OutputStream out = resolver.openOutputStream(createdUri, "w")) {
+                    if (out == null) {
+                        throw new IOException("Output stream unavailable for backup file");
+                    }
+                    out.write(payloadBytes);
+                    out.flush();
+                }
+
+                // Read-back verification to confirm complete, non-empty file persisted cleanly
+                long verifiedBytes = 0L;
+                int firstNonSpaceByte = -1;
+                byte[] buffer = new byte[8192];
+                try (InputStream in = resolver.openInputStream(createdUri)) {
+                    if (in == null) {
+                        throw new IOException("Unable to verify created backup file");
+                    }
+                    int read;
+                    while ((read = in.read(buffer)) != -1) {
+                        verifiedBytes += read;
+                        if (firstNonSpaceByte == -1) {
+                            for (int i = 0; i < read; i++) {
+                                byte b = buffer[i];
+                                if (b != ' ' && b != '\n' && b != '\r' && b != '\t') {
+                                    firstNonSpaceByte = b & 0xFF;
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (verifiedBytes != payloadBytes.length || verifiedBytes <= 0 || firstNonSpaceByte != '{') {
+                    throw new IOException(
+                        "Backup verification failed (wrote " + payloadBytes.length + " bytes, read back " + verifiedBytes + " bytes)"
+                    );
+                }
+
+                String actualName = uniqueName;
+                long modTime = System.currentTimeMillis();
+                try (Cursor meta = resolver.query(
+                    createdUri,
+                    new String[] {
+                        OpenableColumns.DISPLAY_NAME,
+                        DocumentsContract.Document.COLUMN_LAST_MODIFIED
+                    },
+                    null,
+                    null,
+                    null
+                )) {
+                    if (meta != null && meta.moveToFirst()) {
+                        int nIdx = meta.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+                        if (nIdx >= 0 && !meta.isNull(nIdx)) {
+                            String reportedName = meta.getString(nIdx);
+                            if (reportedName != null && !reportedName.trim().isEmpty()) {
+                                actualName = reportedName.trim();
+                            }
+                        }
+                        int mIdx = meta.getColumnIndex(DocumentsContract.Document.COLUMN_LAST_MODIFIED);
+                        if (mIdx >= 0 && !meta.isNull(mIdx)) {
+                            long mVal = meta.getLong(mIdx);
+                            if (mVal > 0L) modTime = mVal;
+                        }
+                    }
+                } catch (Exception ignored) {
+                    // Use uniqueName & current timestamp if provider omits metadata
+                }
+
+                String folderLabel = (check.folderLabel != null && !check.folderLabel.isEmpty())
+                    ? check.folderLabel
+                    : savedLabel;
+
+                JSObject ret = new JSObject();
+                ret.put("saved", true);
+                ret.put("cancelled", false);
+                ret.put("fileName", actualName);
+                ret.put("documentUri", createdUri.toString());
+                ret.put("sizeBytes", verifiedBytes);
+                ret.put("lastModified", modTime);
+                ret.put("folderUri", treeUri.toString());
+                ret.put("folderLabel", folderLabel != null ? folderLabel : "Selected Backup Folder");
+                call.resolve(ret);
+            } catch (Exception ex) {
+                if (createdUri != null) {
+                    try {
+                        DocumentsContract.deleteDocument(resolver, createdUri);
+                    } catch (Exception ignored) {
+                        // Ignore best-effort cleanup of failed partial write
+                    }
+                }
+                call.reject("Failed to save backup into folder: " + ex.getMessage());
+            }
+        }).start();
+    }
+
+    @PluginMethod
+    public void listBackupsInFolder(PluginCall call) {
+        SharedPreferences prefs = getBackupPrefs();
+        final String uriStr = prefs.getString(PREF_BACKUP_FOLDER_URI, null);
+        final String savedLabel = prefs.getString(PREF_BACKUP_FOLDER_LABEL, "");
+        if (uriStr == null || uriStr.trim().isEmpty()) {
+            JSObject ret = new JSObject();
+            ret.put("configured", false);
+            ret.put("accessible", false);
+            ret.put("folderUri", "");
+            ret.put("folderLabel", "");
+            ret.put("files", new JSArray());
+            call.resolve(ret);
+            return;
+        }
+
+        final Uri treeUri = Uri.parse(uriStr);
+        new Thread(() -> {
+            FolderVerificationResult check = verifyTreeUriAccessible(treeUri);
+            if (!check.accessible) {
+                JSObject ret = new JSObject();
+                ret.put("configured", true);
+                ret.put("accessible", false);
+                ret.put("folderUri", uriStr);
+                ret.put("folderLabel", savedLabel != null ? savedLabel : "Selected Backup Folder");
+                ret.put("error", check.error);
+                ret.put("files", new JSArray());
+                call.resolve(ret);
+                return;
+            }
+
+            try {
+                List<FolderBackupEntry> entries = queryJsonBackupsInTree(treeUri);
+                JSArray arr = new JSArray();
+                for (FolderBackupEntry entry : entries) {
+                    JSObject item = new JSObject();
+                    item.put("documentId", entry.documentId);
+                    item.put("documentUri", entry.documentUri);
+                    item.put("fileName", entry.fileName);
+                    item.put("sizeBytes", entry.sizeBytes);
+                    item.put("lastModified", entry.lastModified);
+                    arr.put(item);
+                }
+
+                String label = (check.folderLabel != null && !check.folderLabel.isEmpty())
+                    ? check.folderLabel
+                    : savedLabel;
+
+                JSObject ret = new JSObject();
+                ret.put("configured", true);
+                ret.put("accessible", true);
+                ret.put("folderUri", uriStr);
+                ret.put("folderLabel", label != null ? label : "Selected Backup Folder");
+                ret.put("files", arr);
+                call.resolve(ret);
+            } catch (Exception ex) {
+                call.reject("Unable to read backup history from folder: " + ex.getMessage());
+            }
+        }).start();
+    }
+
+    @PluginMethod
+    public void readBackupFromFolder(PluginCall call) {
+        final String docUriStr = call.getString("documentUri", "");
+        if (docUriStr == null || docUriStr.trim().isEmpty()) {
+            call.reject("Backup file URI is required.");
+            return;
+        }
+
+        SharedPreferences prefs = getBackupPrefs();
+        final String treeUriStr = prefs.getString(PREF_BACKUP_FOLDER_URI, null);
+        if (treeUriStr == null || treeUriStr.trim().isEmpty()) {
+            call.reject("No backup folder is currently configured.");
+            return;
+        }
+
+        final Uri treeUri = Uri.parse(treeUriStr);
+        final Uri docUri = Uri.parse(docUriStr.trim());
+        if (docUri.getAuthority() == null || !docUri.getAuthority().equals(treeUri.getAuthority())) {
+            call.reject("Selected backup file does not belong to the configured folder.");
+            return;
+        }
+
+        new Thread(() -> {
+            ContentResolver resolver = getContext().getContentResolver();
+            try {
+                String fileName = "KhataPOS_Backup.json";
+                long lastModified = 0L;
+                try (Cursor meta = resolver.query(
+                    docUri,
+                    new String[] {
+                        OpenableColumns.DISPLAY_NAME,
+                        DocumentsContract.Document.COLUMN_LAST_MODIFIED
+                    },
+                    null,
+                    null,
+                    null
+                )) {
+                    if (meta != null && meta.moveToFirst()) {
+                        int nIdx = meta.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+                        if (nIdx >= 0 && !meta.isNull(nIdx)) {
+                            String reportedName = meta.getString(nIdx);
+                            if (reportedName != null && !reportedName.trim().isEmpty()) {
+                                fileName = reportedName.trim();
+                            }
+                        }
+                        int mIdx = meta.getColumnIndex(DocumentsContract.Document.COLUMN_LAST_MODIFIED);
+                        if (mIdx >= 0 && !meta.isNull(mIdx)) {
+                            lastModified = meta.getLong(mIdx);
+                        }
+                    }
+                }
+
+                ByteArrayOutputStream baos = new ByteArrayOutputStream();
+                byte[] buffer = new byte[16384];
+                int totalRead = 0;
+                try (InputStream in = resolver.openInputStream(docUri)) {
+                    if (in == null) {
+                        call.reject("Unable to open selected backup file.");
+                        return;
+                    }
+                    int read;
+                    while ((read = in.read(buffer)) != -1) {
+                        totalRead += read;
+                        if (totalRead > MAX_BACKUP_BYTES) {
+                            call.reject("Backup file exceeds maximum supported size.");
+                            return;
+                        }
+                        baos.write(buffer, 0, read);
+                    }
+                }
+
+                if (totalRead == 0) {
+                    call.reject("Selected backup file is empty.");
+                    return;
+                }
+
+                String jsonContent = new String(baos.toByteArray(), StandardCharsets.UTF_8);
+                JSObject ret = new JSObject();
+                ret.put("fileName", fileName);
+                ret.put("documentUri", docUri.toString());
+                ret.put("jsonContent", jsonContent);
+                ret.put("sizeBytes", totalRead);
+                ret.put("lastModified", lastModified);
+                call.resolve(ret);
+            } catch (Exception ex) {
+                call.reject("Unable to read backup file: " + ex.getMessage());
+            }
+        }).start();
     }
 
     @PluginMethod
@@ -397,7 +1086,7 @@ public class ReceiptBridgePlugin extends Plugin {
         }
 
         String safeName = sanitizeFileName(rawFileName, "khatapos-backup.json");
-        if (!safeName.toLowerCase().endsWith(".json")) {
+        if (!safeName.toLowerCase(Locale.US).endsWith(".json")) {
             safeName = safeName + ".json";
         }
 

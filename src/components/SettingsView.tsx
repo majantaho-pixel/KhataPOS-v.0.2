@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   TrendingUp,
   History,
@@ -9,7 +9,6 @@ import {
   ChevronRight,
   ArrowLeft,
   RefreshCw,
-  Download,
   Upload,
   Store,
   Sparkles,
@@ -20,28 +19,67 @@ import {
   Calculator,
   HardDriveDownload,
   ArrowDownToLine,
+  FolderOpen,
+  FolderCheck,
+  AlertCircle,
+  CheckCircle2,
+  FileJson,
+  RotateCcw,
 } from 'lucide-react';
 import {
   AppDensity,
   AppLanguage,
   Bill,
   Customer,
-  KiranaAppState,
   Product,
   ProfitPeriodRecord,
   SecuritySettings,
   SettingsSubScreen,
   SharingPreference,
 } from '../types';
-import { formatDate, validateBackupData } from '../data/defaultData';
+import { formatDate } from '../data/defaultData';
 import { DEFAULT_SHARE_TEMPLATE } from '../utils/ledgerAccounting';
+import {
+  formatBackupFileSize,
+  getBackupFolderStatus,
+  listFolderBackups,
+  parseAndVerifyBackupPayload,
+  readBackupFromConfiguredFolder,
+  selectPersistentBackupFolder,
+  type BackupFileItem,
+  type BackupFolderStatus,
+  type BackupKind,
+  type ValidatedBackupResult,
+} from '../utils/backupStorage';
 import { PWAInstallButton } from './PWAInstallButton';
 import { DeleteWarningModal } from './DeleteWarningModal';
 import { ProfitAnalysisView } from './ProfitAnalysisView';
 import { BusinessHistoryView } from './BusinessHistoryView';
 import { SecuritySettingsView } from './SecuritySettingsView';
-import { AppUpdateModal } from './AppUpdateModal';
+import { AppUpdateModal, type PreUpdateSafetyBackupResult } from './AppUpdateModal';
 import { getInstalledAppInfo } from '../utils/appUpdater';
+
+interface FolderBackupActionResult {
+  ok: boolean;
+  cancelled?: boolean;
+  fileName?: string;
+  folderLabel?: string;
+  sizeBytes?: number;
+  method?: 'android_saf' | 'web_fs_directory' | 'picker' | 'download';
+  attachmentCount?: number;
+  createdAt?: string;
+  error?: string;
+}
+
+interface RestoreOutcome {
+  ok: boolean;
+  safetyBackupFileName?: string;
+  restoredProducts?: number;
+  restoredCustomers?: number;
+  restoredBills?: number;
+  restoredAttachments?: number;
+  error?: string;
+}
 
 interface SettingsViewProps {
   subScreen: SettingsSubScreen;
@@ -78,8 +116,15 @@ interface SettingsViewProps {
   onLockNow: () => void;
   onReplaySplash: () => void;
   onSyncNow: () => void;
-  onDownloadBackup: () => void | Promise<void>;
-  onRestoreBackup: (parsed: KiranaAppState) => void;
+  onCreateFolderBackup: (
+    kind?: BackupKind,
+    options?: { allowFallbackSaveDialog?: boolean }
+  ) => Promise<FolderBackupActionResult>;
+  onRestoreValidatedBackup: (
+    validated: ValidatedBackupResult,
+    options?: { fromFolder?: boolean }
+  ) => Promise<RestoreOutcome>;
+  onTryPreUpdateSafetyBackup: () => Promise<PreUpdateSafetyBackupResult>;
   onRequestClearAllData: () => void;
   onOpenReceipt: (bill: Bill) => void;
   onNotify: (msg: string) => void;
@@ -117,8 +162,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onLockNow,
   onReplaySplash,
   onSyncNow,
-  onDownloadBackup,
-  onRestoreBackup,
+  onCreateFolderBackup,
+  onRestoreValidatedBackup,
+  onTryPreUpdateSafetyBackup,
   onRequestClearAllData,
   onOpenReceipt,
   onNotify,
@@ -128,13 +174,31 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     customShareTemplate || DEFAULT_SHARE_TEMPLATE
   );
   const [showStoreDanger, setShowStoreDanger] = useState(false);
-  const [downloadingBackup, setDownloadingBackup] = useState(false);
   const [updateModalOpen, setUpdateModalOpen] = useState(false);
   const [installedVersionLabel, setInstalledVersionLabel] = useState('v1.0.0');
-  const [pendingRestoreState, setPendingRestoreState] = useState<KiranaAppState | null>(null);
+
+  // Persistent Folder Backup & Restore state
+  const [folderStatus, setFolderStatus] = useState<BackupFolderStatus | null>(null);
+  const [folderBackups, setFolderBackups] = useState<BackupFileItem[]>([]);
+  const [loadingFolderHistory, setLoadingFolderHistory] = useState(false);
+  const [selectingFolder, setSelectingFolder] = useState(false);
+  const [creatingBackup, setCreatingBackup] = useState(false);
+  const [readingBackupId, setReadingBackupId] = useState<string | null>(null);
+  const [restoringBackup, setRestoringBackup] = useState(false);
+  const [backupBanner, setBackupBanner] = useState<{
+    tone: 'success' | 'error';
+    title: string;
+    detail: string;
+  } | null>(null);
+  const [pendingRestoreCandidate, setPendingRestoreCandidate] = useState<{
+    fileName: string;
+    fromFolder: boolean;
+    validated: ValidatedBackupResult;
+  } | null>(null);
+  const backupLockRef = useRef(false);
   const restoreFileRef = useRef<HTMLInputElement | null>(null);
 
-  React.useEffect(() => {
+  useEffect(() => {
     let active = true;
     void getInstalledAppInfo()
       .then((info) => {
@@ -151,13 +215,163 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     };
   }, []);
 
-  const handleTriggerDownloadBackup = async () => {
-    if (downloadingBackup) return;
-    setDownloadingBackup(true);
+  const refreshFolderAndHistory = useCallback(async () => {
+    setLoadingFolderHistory(true);
     try {
-      await onDownloadBackup();
+      const listed = await listFolderBackups();
+      setFolderStatus(listed.status);
+      setFolderBackups(listed.files);
+    } catch (err) {
+      try {
+        const st = await getBackupFolderStatus();
+        setFolderStatus(st);
+      } catch {
+        // Keep current status
+      }
+      setBackupBanner({
+        tone: 'error',
+        title: 'Unable to read backup folder',
+        detail: err instanceof Error ? err.message : 'Folder listing failed.',
+      });
     } finally {
-      setDownloadingBackup(false);
+      setLoadingFolderHistory(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (subScreen === 'backup') {
+      void refreshFolderAndHistory();
+    }
+  }, [subScreen, refreshFolderAndHistory]);
+
+  const handleSelectBackupFolder = async () => {
+    if (selectingFolder) return;
+    setSelectingFolder(true);
+    setBackupBanner(null);
+    try {
+      const res = await selectPersistentBackupFolder();
+      if (res.cancelled) return;
+      if (res.selected) {
+        await refreshFolderAndHistory();
+        setBackupBanner({
+          tone: 'success',
+          title: 'Backup Folder Selected',
+          detail: `Backups will save directly to "${res.folderLabel || 'Selected Folder'}". Existing backups remain untouched.`,
+        });
+        onNotify(`Backup folder set: ${res.folderLabel || 'Selected Folder'}`);
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to select backup folder.';
+      setBackupBanner({
+        tone: 'error',
+        title: 'Folder Selection Failed',
+        detail: msg,
+      });
+      onNotify(msg);
+    } finally {
+      setSelectingFolder(false);
+    }
+  };
+
+  const handleTriggerFolderBackupNow = async () => {
+    if (backupLockRef.current || creatingBackup) return;
+    backupLockRef.current = true;
+    setCreatingBackup(true);
+    setBackupBanner(null);
+
+    try {
+      let currentStatus = folderStatus || (await getBackupFolderStatus());
+      // On Android SAF / desktop browsers with folder support, guide first-time users to select folder once
+      if (currentStatus.canPickFolder && (!currentStatus.configured || !currentStatus.accessible)) {
+        const picked = await selectPersistentBackupFolder();
+        if (picked.cancelled || !picked.selected) {
+          return;
+        }
+        currentStatus = await getBackupFolderStatus();
+        setFolderStatus(currentStatus);
+      }
+
+      const res = await onCreateFolderBackup('manual', {
+        allowFallbackSaveDialog: !currentStatus.canPickFolder,
+      });
+
+      if (res.cancelled) {
+        return;
+      }
+
+      if (!res.ok) {
+        const msg = res.error || 'Backup could not be saved.';
+        setBackupBanner({
+          tone: 'error',
+          title: 'Backup Failed',
+          detail: msg,
+        });
+        onNotify(msg);
+        return;
+      }
+
+      const sizeText = typeof res.sizeBytes === 'number' ? formatBackupFileSize(res.sizeBytes) : '';
+      const folderText = res.folderLabel || currentStatus.folderLabel || 'selected location';
+      const attText =
+        typeof res.attachmentCount === 'number' && res.attachmentCount > 0
+          ? ` · ${res.attachmentCount} receipts/photos included`
+          : '';
+      const detail = `Saved "${res.fileName}" (${sizeText}${attText}) to ${folderText}.`;
+      setBackupBanner({
+        tone: 'success',
+        title: 'Backup Saved & Verified',
+        detail,
+      });
+      onNotify(`Backup saved: ${res.fileName}`);
+
+      if (currentStatus.canPickFolder) {
+        await refreshFolderAndHistory();
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to complete backup.';
+      setBackupBanner({
+        tone: 'error',
+        title: 'Backup Failed',
+        detail: msg,
+      });
+      onNotify(msg);
+    } finally {
+      backupLockRef.current = false;
+      setCreatingBackup(false);
+    }
+  };
+
+  const handleInspectFolderBackup = async (item: BackupFileItem) => {
+    if (readingBackupId || restoringBackup) return;
+    setReadingBackupId(item.id);
+    setBackupBanner(null);
+    try {
+      const fileData = await readBackupFromConfiguredFolder(item.documentUri);
+      const verification = await parseAndVerifyBackupPayload(fileData.jsonContent);
+      if (!verification.ok) {
+        setBackupBanner({
+          tone: 'error',
+          title: `Cannot Restore "${item.fileName}"`,
+          detail: verification.error,
+        });
+        onNotify(verification.error);
+        return;
+      }
+      setPendingRestoreCandidate({
+        fileName: fileData.fileName || item.fileName,
+        fromFolder: true,
+        validated: verification,
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to read backup file from folder.';
+      setBackupBanner({
+        tone: 'error',
+        title: 'Failed to Read Backup',
+        detail: msg,
+      });
+      onNotify(msg);
+    } finally {
+      setReadingBackupId(null);
     }
   };
 
@@ -165,17 +379,66 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
+    setBackupBanner(null);
     try {
       const text = await file.text();
-      const parsed = JSON.parse(text);
-      const validation = validateBackupData(parsed);
-      if (!validation.ok) {
-        onNotify(validation.error);
+      const verification = await parseAndVerifyBackupPayload(text);
+      if (!verification.ok) {
+        setBackupBanner({
+          tone: 'error',
+          title: `Invalid Backup "${file.name}"`,
+          detail: verification.error,
+        });
+        onNotify(verification.error);
         return;
       }
-      setPendingRestoreState(validation.state);
+      setPendingRestoreCandidate({
+        fileName: file.name,
+        fromFolder: false,
+        validated: verification,
+      });
     } catch {
       onNotify('Invalid or unreadable JSON backup file');
+    }
+  };
+
+  const handleConfirmRestore = async () => {
+    if (!pendingRestoreCandidate || restoringBackup) return;
+    const candidate = pendingRestoreCandidate;
+    setRestoringBackup(true);
+    try {
+      const outcome = await onRestoreValidatedBackup(candidate.validated, {
+        fromFolder: candidate.fromFolder,
+      });
+      setPendingRestoreCandidate(null);
+      if (!outcome.ok) {
+        const msg = outcome.error || 'Restore cancelled.';
+        setBackupBanner({
+          tone: 'error',
+          title: 'Restore Failed (Current Data Untouched)',
+          detail: msg,
+        });
+        onNotify(msg);
+        return;
+      }
+
+      const safetyNote = outcome.safetyBackupFileName
+        ? ` Safety copy saved first as "${outcome.safetyBackupFileName}".`
+        : '';
+      const attNote =
+        outcome.restoredAttachments && outcome.restoredAttachments > 0
+          ? `, ${outcome.restoredAttachments} receipts/photos`
+          : '';
+      setBackupBanner({
+        tone: 'success',
+        title: 'Store Data Restored',
+        detail: `Restored ${outcome.restoredProducts ?? 0} products, ${outcome.restoredCustomers ?? 0} customers, ${outcome.restoredBills ?? 0} bills${attNote} from "${candidate.fileName}".${safetyNote}`,
+      });
+      if (folderStatus?.canPickFolder) {
+        await refreshFolderAndHistory();
+      }
+    } finally {
+      setRestoringBackup(false);
     }
   };
 
@@ -323,6 +586,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
           {updateModalOpen && (
             <AppUpdateModal
+              onBeforeNativeUpdate={onTryPreUpdateSafetyBackup}
               onClose={() => setUpdateModalOpen(false)}
               onNotify={onNotify}
             />
@@ -372,118 +636,329 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
       {subScreen === 'backup' && (
         <div className="space-y-5">
-          <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-4">
-            <div>
-              <h3 className="text-base font-bold text-slate-900">
-                Local Backup &amp; Store Data
-              </h3>
-              <p className="text-xs text-slate-500 mt-0.5">
-                All products, Khata ledgers, bills, and receipt photos are saved offline on this device. Export a JSON backup file anytime to keep an extra copy.
-              </p>
-
-              <div className="mt-3 grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
-                <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl">
-                  <span className="block text-slate-500">Storage Mode</span>
-                  <span
-                    className={`font-bold mt-0.5 block ${
-                      offline ? 'text-amber-700' : 'text-emerald-700'
-                    }`}
-                  >
-                    {offline ? 'Offline (Device Storage)' : 'Local Database Active'}
-                  </span>
-                </div>
-                <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl">
-                  <span className="block text-slate-500">Pending Local Save</span>
-                  <span className="font-bold text-slate-900 tabular-nums mt-0.5 block">
-                    {pendingSync}
-                  </span>
-                </div>
-                <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl">
-                  <span className="block text-slate-500">Last Saved</span>
-                  <span className="font-bold text-slate-900 tabular-nums mt-0.5 block">
-                    {formatDate(lastSync) || 'Saved locally'}
-                  </span>
-                </div>
-              </div>
-
-              {storeId && (
-                <div className="mt-2 text-[11px] text-slate-500 font-mono">
-                  Local Store ID: {storeId}
-                </div>
+          {backupBanner && (
+            <div
+              className={`rounded-2xl p-4 border flex items-start gap-3 ${
+                backupBanner.tone === 'success'
+                  ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                  : 'bg-rose-50 border-rose-200 text-rose-900'
+              }`}
+            >
+              {backupBanner.tone === 'success' ? (
+                <CheckCircle2 className="w-5 h-5 text-emerald-700 shrink-0 mt-0.5" />
+              ) : (
+                <AlertCircle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
               )}
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 mt-4">
-                <button
-                  type="button"
-                  onClick={onSyncNow}
-                  disabled={isSyncing}
-                  className="min-h-[44px] px-4 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-sm font-semibold rounded-xl flex items-center justify-center gap-2 transition-colors"
-                >
-                  <RefreshCw className={`w-4 h-4 ${isSyncing ? 'animate-spin' : ''}`} />
-                  <span>{isSyncing ? 'Saving...' : 'Save Local Backup'}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void handleTriggerDownloadBackup()}
-                  disabled={downloadingBackup}
-                  className="min-h-[44px] px-4 py-2 bg-white border border-slate-200 hover:bg-slate-50 disabled:opacity-60 text-slate-800 text-sm font-semibold rounded-xl flex items-center justify-center gap-2 transition-colors"
-                >
-                  <Download className="w-4 h-4" />
-                  <span>{downloadingBackup ? 'Saving...' : 'Download JSON Backup'}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => restoreFileRef.current?.click()}
-                  className="min-h-[44px] px-4 py-2 bg-white border border-slate-200 hover:bg-slate-50 text-slate-800 text-sm font-semibold rounded-xl flex items-center justify-center gap-2 transition-colors"
-                >
-                  <Upload className="w-4 h-4" />
-                  <span>Restore Backup</span>
-                </button>
-                <input
-                  ref={restoreFileRef}
-                  type="file"
-                  accept=".json,application/json,text/plain"
-                  onChange={handleRestoreFileChange}
-                  className="hidden"
-                />
+              <div className="min-w-0 text-xs space-y-0.5">
+                <div className="font-bold text-sm">{backupBanner.title}</div>
+                <p className="break-words leading-relaxed">{backupBanner.detail}</p>
               </div>
             </div>
+          )}
 
-            <div className="pt-3 border-t border-slate-100">
-              <button
-                type="button"
-                onClick={() => setShowStoreDanger((prev) => !prev)}
-                className="w-full min-h-[40px] px-3 py-2 text-xs font-semibold text-slate-500 hover:text-slate-800 flex items-center justify-between rounded-xl hover:bg-slate-50 transition-colors"
+          {/* Persistent Backup Folder & Backup Now Card */}
+          <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-4">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h3 className="text-base font-bold text-slate-900">
+                  Folder Backup &amp; Store Data
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Save complete timestamped backups (products, Khata ledgers, bills &amp; receipts) directly into your chosen folder without overwriting older backups.
+                </p>
+              </div>
+              {folderStatus?.canPickFolder && (
+                <button
+                  type="button"
+                  onClick={() => void handleSelectBackupFolder()}
+                  disabled={selectingFolder || creatingBackup}
+                  className="min-h-[40px] px-3.5 py-2 bg-white border border-slate-200 hover:bg-slate-50 disabled:opacity-60 text-slate-800 text-xs font-semibold rounded-xl flex items-center gap-1.5 transition-colors whitespace-nowrap"
+                >
+                  <FolderOpen className="w-4 h-4 text-emerald-700" />
+                  <span>
+                    {selectingFolder
+                      ? 'Opening...'
+                      : folderStatus.configured
+                        ? 'Change Folder'
+                        : 'Select Backup Folder'}
+                  </span>
+                </button>
+              )}
+            </div>
+
+            {/* Folder Status Panel */}
+            {folderStatus?.canPickFolder && (
+              <div
+                className={`p-3.5 rounded-xl border flex items-start justify-between gap-3 ${
+                  folderStatus.configured && folderStatus.accessible
+                    ? 'bg-emerald-50/70 border-emerald-200'
+                    : folderStatus.configured
+                      ? 'bg-amber-50 border-amber-200'
+                      : 'bg-slate-50 border-slate-200'
+                }`}
               >
-                <span>Advanced / Erase Store Data</span>
-                {showStoreDanger ? (
-                  <ChevronUp className="w-4 h-4" />
-                ) : (
-                  <ChevronDown className="w-4 h-4" />
-                )}
-              </button>
-
-              {showStoreDanger && (
-                <div className="mt-2 space-y-2.5">
-                  <div className="p-3.5 bg-rose-50/70 border border-rose-200 rounded-xl flex flex-wrap items-center justify-between gap-3">
-                    <p className="text-xs text-rose-900">
-                      Permanently erase all products, customers, Khata records, and bills from this device. PIN or Biometric verification is required.
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShowStoreDanger(false);
-                        onRequestClearAllData();
-                      }}
-                      className="min-h-[40px] px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold rounded-xl flex items-center gap-1.5 transition-colors whitespace-nowrap"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                      <span>Erase Local Data...</span>
-                    </button>
+                <div className="flex items-start gap-2.5 min-w-0">
+                  {folderStatus.configured && folderStatus.accessible ? (
+                    <FolderCheck className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
+                  ) : (
+                    <FolderOpen
+                      className={`w-4 h-4 shrink-0 mt-0.5 ${
+                        folderStatus.configured ? 'text-amber-700' : 'text-slate-500'
+                      }`}
+                    />
+                  )}
+                  <div className="min-w-0 text-xs">
+                    <div className="font-bold text-slate-900">
+                      {folderStatus.configured && folderStatus.accessible
+                        ? `Backup Folder: ${folderStatus.folderLabel || 'Selected Folder'}`
+                        : folderStatus.configured
+                          ? 'Folder Permission Needed'
+                          : 'No Backup Folder Selected'}
+                    </div>
+                    <div className="text-slate-600 mt-0.5">
+                      {folderStatus.configured && folderStatus.accessible
+                        ? 'Backups save directly into this folder with unique timestamped filenames.'
+                        : folderStatus.error ||
+                          'Select a permanent device folder once so all manual and pre-restore safety backups are stored automatically.'}
+                    </div>
                   </div>
                 </div>
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+              <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl">
+                <span className="block text-slate-500">Storage Mode</span>
+                <span
+                  className={`font-bold mt-0.5 block ${
+                    offline ? 'text-amber-700' : 'text-emerald-700'
+                  }`}
+                >
+                  {offline ? 'Offline (Device Storage)' : 'Local Database Active'}
+                </span>
+              </div>
+              <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl">
+                <span className="block text-slate-500">Pending Local Save</span>
+                <span className="font-bold text-slate-900 tabular-nums mt-0.5 block">
+                  {pendingSync}
+                </span>
+              </div>
+              <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl">
+                <span className="block text-slate-500">Last Saved</span>
+                <span className="font-bold text-slate-900 tabular-nums mt-0.5 block">
+                  {formatDate(lastSync) || 'Saved locally'}
+                </span>
+              </div>
+            </div>
+
+            {storeId && (
+              <div className="text-[11px] text-slate-500 font-mono">
+                Local Store ID: {storeId}
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <button
+                type="button"
+                onClick={() => void handleTriggerFolderBackupNow()}
+                disabled={creatingBackup || restoringBackup}
+                className="min-h-[44px] px-4 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-sm font-bold rounded-xl flex items-center justify-center gap-2 transition-colors"
+              >
+                <HardDriveDownload
+                  className={`w-4 h-4 ${creatingBackup ? 'animate-pulse' : ''}`}
+                />
+                <span>{creatingBackup ? 'Saving Backup...' : 'Backup Now'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => restoreFileRef.current?.click()}
+                disabled={restoringBackup}
+                className="min-h-[44px] px-4 py-2 bg-white border border-slate-200 hover:bg-slate-50 disabled:opacity-60 text-slate-800 text-sm font-semibold rounded-xl flex items-center justify-center gap-2 transition-colors"
+              >
+                <Upload className="w-4 h-4" />
+                <span>Import Backup File...</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={onSyncNow}
+                disabled={isSyncing}
+                className="min-h-[44px] px-4 py-2 bg-white border border-slate-200 hover:bg-slate-50 disabled:opacity-60 text-slate-800 text-sm font-semibold rounded-xl flex items-center justify-center gap-2 transition-colors"
+              >
+                <RefreshCw className={`w-4 h-4 ${isSyncing ? 'animate-spin' : ''}`} />
+                <span>{isSyncing ? 'Saving...' : 'Save Local DB'}</span>
+              </button>
+
+              <input
+                ref={restoreFileRef}
+                type="file"
+                accept=".json,application/json,text/plain"
+                onChange={handleRestoreFileChange}
+                className="hidden"
+              />
+            </div>
+          </div>
+
+          {/* Backup History directly from Selected Folder */}
+          {folderStatus?.canPickFolder && (
+            <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2.5">
+                <div>
+                  <h3 className="text-base font-bold text-slate-900">
+                    Backup History
+                  </h3>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    {folderStatus.configured && folderStatus.accessible
+                      ? `Showing ${folderBackups.length} backup file${folderBackups.length === 1 ? '' : 's'} in ${folderStatus.folderLabel || 'selected folder'} (newest first)`
+                      : 'Select a backup folder above to view and restore previous backups directly.'}
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  {folderBackups.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => void handleInspectFolderBackup(folderBackups[0])}
+                      disabled={Boolean(readingBackupId) || restoringBackup}
+                      className="min-h-[38px] px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-bold rounded-xl flex items-center gap-1.5 transition-colors"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      <span>Restore Latest Backup</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => void refreshFolderAndHistory()}
+                    disabled={loadingFolderHistory}
+                    aria-label="Refresh backup folder history"
+                    className="min-h-[38px] px-3 py-1.5 bg-slate-100 hover:bg-slate-200 disabled:opacity-60 text-slate-700 text-xs font-semibold rounded-xl flex items-center gap-1.5 transition-colors"
+                  >
+                    <RefreshCw
+                      className={`w-3.5 h-3.5 ${loadingFolderHistory ? 'animate-spin' : ''}`}
+                    />
+                    <span>Refresh</span>
+                  </button>
+                </div>
+              </div>
+
+              {loadingFolderHistory && folderBackups.length === 0 ? (
+                <div className="p-5 bg-slate-50 border border-slate-200 rounded-xl text-center text-xs text-slate-500">
+                  Scanning backup folder...
+                </div>
+              ) : !folderStatus.configured || !folderStatus.accessible ? (
+                <div className="p-5 bg-slate-50 border border-slate-200 rounded-xl text-center space-y-2.5">
+                  <p className="text-xs text-slate-600">
+                    {folderStatus.error || 'No accessible backup folder selected yet.'}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => void handleSelectBackupFolder()}
+                    disabled={selectingFolder}
+                    className="min-h-[40px] px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl inline-flex items-center gap-1.5"
+                  >
+                    <FolderOpen className="w-4 h-4" />
+                    <span>{folderStatus.configured ? 'Re-select Backup Folder' : 'Select Backup Folder'}</span>
+                  </button>
+                </div>
+              ) : folderBackups.length === 0 ? (
+                <div className="p-5 bg-slate-50 border border-slate-200 rounded-xl text-center text-xs text-slate-500">
+                  No <code>.json</code> backup files found in this folder yet. Tap <strong>Backup Now</strong> above to create your first verified backup.
+                </div>
+              ) : (
+                <div className="divide-y divide-slate-100 border border-slate-200 rounded-xl overflow-hidden">
+                  {folderBackups.map((item, idx) => {
+                    const isReadingThis = readingBackupId === item.id;
+                    const typeTag =
+                      item.kind === 'safety'
+                        ? 'Safety Copy'
+                        : item.kind === 'manual'
+                          ? 'Store Backup'
+                          : 'Legacy JSON';
+                    return (
+                      <div
+                        key={item.id}
+                        className="p-3 sm:px-4 bg-white flex flex-wrap items-center justify-between gap-3"
+                      >
+                        <div className="flex items-start gap-3 min-w-0 flex-1">
+                          <div className="w-9 h-9 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center shrink-0 mt-0.5">
+                            <FileJson className="w-4 h-4" />
+                          </div>
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="text-xs sm:text-sm font-bold text-slate-900 break-all">
+                                {item.fileName}
+                              </span>
+                              {idx === 0 && (
+                                <span className="text-[10px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800">
+                                  Latest
+                                </span>
+                              )}
+                              <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">
+                                {typeTag}
+                              </span>
+                            </div>
+                            <div className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
+                              {item.createdAtIso
+                                ? formatDate(item.createdAtIso) || item.createdAtIso.slice(0, 16)
+                                : 'Saved backup'}{' '}
+                              · {formatBackupFileSize(item.sizeBytes)}
+                            </div>
+                          </div>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => void handleInspectFolderBackup(item)}
+                          disabled={Boolean(readingBackupId) || restoringBackup}
+                          className="min-h-[38px] px-3.5 py-1.5 bg-white border border-slate-200 hover:border-emerald-400 hover:bg-emerald-50 disabled:opacity-60 text-slate-800 text-xs font-semibold rounded-xl flex items-center gap-1.5 transition-colors whitespace-nowrap"
+                        >
+                          <RotateCcw className={`w-3.5 h-3.5 ${isReadingThis ? 'animate-spin' : ''}`} />
+                          <span>{isReadingThis ? 'Verifying...' : 'Restore'}</span>
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
               )}
             </div>
+          )}
+
+          {/* Danger Zone preserved cleanly */}
+          <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5">
+            <button
+              type="button"
+              onClick={() => setShowStoreDanger((prev) => !prev)}
+              className="w-full min-h-[40px] px-2 py-1 text-xs font-semibold text-slate-500 hover:text-slate-800 flex items-center justify-between rounded-xl hover:bg-slate-50 transition-colors"
+            >
+              <span>Advanced / Erase Store Data</span>
+              {showStoreDanger ? (
+                <ChevronUp className="w-4 h-4" />
+              ) : (
+                <ChevronDown className="w-4 h-4" />
+              )}
+            </button>
+
+            {showStoreDanger && (
+              <div className="mt-3 space-y-2.5">
+                <div className="p-3.5 bg-rose-50/70 border border-rose-200 rounded-xl flex flex-wrap items-center justify-between gap-3">
+                  <p className="text-xs text-rose-900">
+                    Permanently erase all products, customers, Khata records, and bills from this device. PIN or Biometric verification is required.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowStoreDanger(false);
+                      onRequestClearAllData();
+                    }}
+                    className="min-h-[40px] px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold rounded-xl flex items-center gap-1.5 transition-colors whitespace-nowrap"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Erase Local Data...</span>
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -778,17 +1253,17 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         </div>
       )}
 
-      {pendingRestoreState && (
+      {pendingRestoreCandidate && (
         <DeleteWarningModal
           title="Restore Store Backup?"
-          warningMessage={`Validated backup contains ${pendingRestoreState.products.length} products, ${pendingRestoreState.customers.length} customers, and ${pendingRestoreState.bills.length} bills. Restoring will replace current inventory, bills, and customer Khata entries while keeping your PIN & biometric settings.`}
-          confirmLabel="Restore Backup Now"
-          onCancel={() => setPendingRestoreState(null)}
-          onConfirm={() => {
-            const restored = pendingRestoreState;
-            setPendingRestoreState(null);
-            onRestoreBackup(restored);
+          warningMessage={`Verified "${pendingRestoreCandidate.fileName}" (${
+            pendingRestoreCandidate.validated.schemaVersion === 2 ? 'v2 Integrity Verified' : 'Legacy v1 Backup'
+          }) contains ${pendingRestoreCandidate.validated.summary.products} products, ${pendingRestoreCandidate.validated.summary.customers} customers, ${pendingRestoreCandidate.validated.summary.bills} bills, and ${pendingRestoreCandidate.validated.summary.attachments} receipt attachments. A pre-restore safety backup will be saved first if your backup folder is active, and your PIN & biometric lock stay intact.`}
+          confirmLabel={restoringBackup ? 'Restoring...' : 'Create Safety Backup & Restore'}
+          onCancel={() => {
+            if (!restoringBackup) setPendingRestoreCandidate(null);
           }}
+          onConfirm={() => void handleConfirmRestore()}
         />
       )}
     </div>

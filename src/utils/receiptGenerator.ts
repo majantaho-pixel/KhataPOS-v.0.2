@@ -13,7 +13,15 @@ export interface GeneratedReceiptArtifact {
   height: number;
 }
 
-interface ReceiptBridgeNative {
+export interface NativeBackupFileEntry {
+  documentId?: string;
+  documentUri: string;
+  fileName: string;
+  sizeBytes: number;
+  lastModified: number;
+}
+
+export interface ReceiptBridgeNative {
   shareFile(opts: {
     base64Data: string;
     fileName: string;
@@ -34,9 +42,52 @@ interface ReceiptBridgeNative {
     fileName: string;
     jsonContent: string;
   }) => Promise<{ saved?: boolean; cancelled?: boolean; uri?: string }>;
+  getBackupFolderStatus?: () => Promise<{
+    configured?: boolean;
+    accessible?: boolean;
+    folderUri?: string;
+    folderLabel?: string;
+    error?: string;
+  }>;
+  selectBackupFolder?: () => Promise<{
+    selected?: boolean;
+    cancelled?: boolean;
+    folderUri?: string;
+    folderLabel?: string;
+  }>;
+  saveBackupToFolder?: (opts: {
+    fileName: string;
+    jsonContent: string;
+  }) => Promise<{
+    saved?: boolean;
+    cancelled?: boolean;
+    fileName?: string;
+    documentUri?: string;
+    sizeBytes?: number;
+    lastModified?: number;
+    folderUri?: string;
+    folderLabel?: string;
+  }>;
+  listBackupsInFolder?: () => Promise<{
+    configured?: boolean;
+    accessible?: boolean;
+    folderUri?: string;
+    folderLabel?: string;
+    error?: string;
+    files?: NativeBackupFileEntry[];
+  }>;
+  readBackupFromFolder?: (opts: {
+    documentUri: string;
+  }) => Promise<{
+    fileName?: string;
+    documentUri?: string;
+    jsonContent?: string;
+    sizeBytes?: number;
+    lastModified?: number;
+  }>;
 }
 
-function getReceiptBridgePlugin(): ReceiptBridgeNative | null {
+export function getReceiptBridgePlugin(): ReceiptBridgeNative | null {
   if (typeof window === 'undefined') return null;
   const cap = (window as unknown as {
     Capacitor?: {

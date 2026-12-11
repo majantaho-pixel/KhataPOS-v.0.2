@@ -282,6 +282,34 @@ public class AppUpdaterPlugin extends Plugin {
         return first.length() > 12 ? first.substring(0, 12) + "..." : first;
     }
 
+    private static String formatColonFingerprint(Set<String> digests) {
+        if (digests == null || digests.isEmpty()) return null;
+        String hex = digests.iterator().next();
+        if (hex == null || hex.isEmpty()) return null;
+        StringBuilder sb = new StringBuilder(hex.length() + hex.length() / 2);
+        for (int i = 0; i < hex.length(); i += 2) {
+            if (i > 0) sb.append(':');
+            sb.append(hex, i, Math.min(i + 2, hex.length()));
+        }
+        return sb.toString();
+    }
+
+    private String readApkNativeCompatHash() {
+        try (InputStream in = getContext().getAssets().open("khatapos-native-compat.json")) {
+            byte[] buf = new byte[4096];
+            StringBuilder sb = new StringBuilder();
+            int read;
+            while ((read = in.read(buf)) != -1) {
+                sb.append(new String(buf, 0, read, java.nio.charset.StandardCharsets.UTF_8));
+            }
+            JSONObject json = new JSONObject(sb.toString());
+            String hash = json.optString("nativeCompatHash", "").trim().toLowerCase(Locale.US);
+            return hash.length() == 64 ? hash : null;
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
     private boolean canInstallPackages() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             return getContext().getPackageManager().canRequestPackageInstalls();
@@ -429,11 +457,11 @@ public class AppUpdaterPlugin extends Plugin {
             if (Collections.disjoint(installedCerts, archiveCerts)) {
                 return new VerificationResult(
                     false,
-                    "Update blocked to protect your data: the downloaded APK signing certificate ("
+                    "One-time signing migration required: this permanently signed release ("
                         + shortCertLabel(archiveCerts)
-                        + ") does not match the installed app certificate ("
+                        + ") differs from the older ephemeral key ("
                         + shortCertLabel(installedCerts)
-                        + "). Ensure GitHub Releases are built with the same keystore.",
+                        + ") on this device. Save a verified backup in Settings \u203A Backup & Restore, install the permanently signed APK once, then restore your backup \u2014 all future updates apply in-place automatically.",
                     archiveVersionCode
                 );
             }
@@ -595,7 +623,7 @@ public class AppUpdaterPlugin extends Plugin {
     private static String mapPackageInstallerError(int status, String rawMessage) {
         switch (status) {
             case PackageInstaller.STATUS_FAILURE_CONFLICT:
-                return "Update conflict: Android rejected the update because the existing app has a different signing certificate or conflicting package state. Do not uninstall KhataPOS.";
+                return "One-time signing migration or package conflict: Android rejected replacing the older signing key directly. Save a verified backup in Settings \u203A Backup & Restore, install the permanently signed APK once, then restore your backup.";
             case PackageInstaller.STATUS_FAILURE_INCOMPATIBLE:
                 return "This update APK is incompatible with your Android device.";
             case PackageInstaller.STATUS_FAILURE_INVALID:
@@ -840,6 +868,8 @@ public class AppUpdaterPlugin extends Plugin {
             ret.put("canRequestPackageInstalls", canInstallPackages());
             ret.put("installedAssetId", installedAssetId > 0L ? installedAssetId : null);
             ret.put("signingCertSha256", shortCertLabel(certDigests));
+            ret.put("signingCertSha256Full", formatColonFingerprint(certDigests));
+            ret.put("nativeCompatHash", readApkNativeCompatHash());
             ret.put("sdkInt", Build.VERSION.SDK_INT);
             ret.put("otaSupported", true);
             ret.put("activeOtaVersionName", activeOtaVersionName);

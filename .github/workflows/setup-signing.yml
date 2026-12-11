@@ -1,0 +1,124 @@
+name: One-Time Permanent Signing Setup
+
+on:
+  workflow_dispatch:
+    inputs:
+      key_alias:
+        description: 'Key alias inside the permanent keystore (leave default khatapos)'
+        required: false
+        default: 'khatapos'
+
+permissions:
+  contents: read
+  actions: write
+
+jobs:
+  setup-signing:
+    name: Initialize Permanent Android Signing Identity (Once)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check existing signing secrets
+        id: check_existing
+        env:
+          HAS_KS_B64: ${{ secrets.KEYSTORE_BASE64 != '' }}
+          HAS_KS_PW: ${{ secrets.KEYSTORE_PASSWORD != '' }}
+          HAS_KEY_ALIAS: ${{ secrets.KEY_ALIAS != '' }}
+          HAS_KEY_PW: ${{ secrets.KEY_PASSWORD != '' }}
+        run: |
+          set +x
+          if [ "$HAS_KS_B64" = "true" ] || [ "$HAS_KS_PW" = "true" ] || [ "$HAS_KEY_ALIAS" = "true" ] || [ "$HAS_KEY_PW" = "true" ]; then
+            if [ "$HAS_KS_B64" = "true" ] && [ "$HAS_KS_PW" = "true" ] && [ "$HAS_KEY_ALIAS" = "true" ] && [ "$HAS_KEY_PW" = "true" ]; then
+              echo "Permanent signing identity is already configured in GitHub Secrets."
+              echo "Skipping key generation to preserve upgrade compatibility for existing installs."
+              echo "already_configured=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            echo "::error::Signing secrets are partially configured. Refusing to overwrite. Complete all 4 secrets (KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD) or clear incomplete ones first."
+            exit 1
+          fi
+          echo "already_configured=false" >> "$GITHUB_OUTPUT"
+
+      - name: Verify one-time GitHub Secrets write token
+        if: steps.check_existing.outputs.already_configured == 'false'
+        env:
+          HAS_ADMIN_TOKEN: ${{ secrets.GH_SECRETS_ADMIN_TOKEN != '' }}
+        run: |
+          set +x
+          if [ "$HAS_ADMIN_TOKEN" != "true" ]; then
+            echo "::error::Missing GH_SECRETS_ADMIN_TOKEN. Create a one-time Fine-Grained Personal Access Token on GitHub with Repository permission 'Secrets: Read and write' for ${{ github.repository }}, save it as repository secret GH_SECRETS_ADMIN_TOKEN, and run this workflow once. Afterward you can delete that token."
+            exit 1
+          fi
+
+      - name: Set up Java 21
+        if: steps.check_existing.outputs.already_configured == 'false'
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Generate permanent release keystore and save GitHub Secrets
+        if: steps.check_existing.outputs.already_configured == 'false'
+        env:
+          GH_TOKEN: ${{ secrets.GH_SECRETS_ADMIN_TOKEN }}
+          KEY_ALIAS_INPUT: ${{ inputs.key_alias }}
+        run: |
+          set -euo pipefail
+          set +x
+
+          ALIAS="${KEY_ALIAS_INPUT:-khatapos}"
+          if ! echo "$ALIAS" | grep -Eq '^[a-zA-Z0-9_-]{3,32}$'; then
+            echo "::error::Invalid key alias. Use 3-32 alphanumeric, underscore, or hyphen characters."
+            exit 1
+          fi
+
+          STORE_PASS="$(openssl rand -hex 24)"
+          KEY_PASS="$(openssl rand -hex 24)"
+          echo "::add-mask::$STORE_PASS"
+          echo "::add-mask::$KEY_PASS"
+
+          KS_FILE="$RUNNER_TEMP/khatapos-release.keystore"
+          B64_FILE="$RUNNER_TEMP/keystore.b64"
+          rm -f "$KS_FILE" "$B64_FILE"
+
+          keytool -genkeypair \
+            -keystore "$KS_FILE" \
+            -storetype PKCS12 \
+            -alias "$ALIAS" \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10950 \
+            -storepass "$STORE_PASS" \
+            -keypass "$KEY_PASS" \
+            -dname "CN=KhataPOS Release, OU=Mobile, O=KhataPOS, L=Lahore, ST=Punjab, C=PK" >/dev/null 2>&1
+
+          PUBLIC_SHA256="$(keytool -list -v -keystore "$KS_FILE" -storepass "$STORE_PASS" 2>/dev/null | grep -m1 'SHA256:' | sed 's/.*SHA256:[[:space:]]*//')"
+          base64 -w 0 "$KS_FILE" > "$B64_FILE"
+
+          gh secret set KEYSTORE_BASE64 --repo "${{ github.repository }}" < "$B64_FILE"
+          printf '%s' "$STORE_PASS" | gh secret set KEYSTORE_PASSWORD --repo "${{ github.repository }}"
+          printf '%s' "$ALIAS" | gh secret set KEY_ALIAS --repo "${{ github.repository }}"
+          printf '%s' "$KEY_PASS" | gh secret set KEY_PASSWORD --repo "${{ github.repository }}"
+
+          {
+            echo "### Permanent Android Release Signing Identity Created"
+            echo ""
+            echo "- Application ID: \`com.khatapos.app\`"
+            echo "- Key Alias: \`$ALIAS\`"
+            echo "- Public Signing Certificate SHA-256: \`$PUBLIC_SHA256\`"
+            echo "- GitHub Secrets saved: \`KEYSTORE_BASE64\`, \`KEYSTORE_PASSWORD\`, \`KEY_ALIAS\`, \`KEY_PASSWORD\`"
+            echo ""
+            echo "You may now delete the temporary \`GH_SECRETS_ADMIN_TOKEN\` secret and revoke the PAT — all future APK builds will sign permanently with this identity."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          echo "Permanent release signing identity initialized (SHA-256: $PUBLIC_SHA256)."
+
+      - name: Remove temporary keystore files
+        if: always()
+        run: rm -f "$RUNNER_TEMP/khatapos-release.keystore" "$RUNNER_TEMP/keystore.b64"
+
+      - name: Trigger initial permanently signed APK build
+        if: steps.check_existing.outputs.already_configured == 'false'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh workflow run build-apk.yml --repo "${{ github.repository }}" || true
