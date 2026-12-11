@@ -1,0 +1,89 @@
+{
+  "schemaVersion": 1,
+  "versionName": "1.0.11",
+  "buildNumber": 11,
+  "minNativeVersionCode": 1,
+  "nativeCompatHash": "6e97fa0b60cf1d32574633230d2b4c850e47c242490bd600df4e8bd2302b1cb0",
+  "bundleHash": "fcc6101df3c796d1743c1bac57f6168999ccc84c9ae3bef5d8bb251af1046689",
+  "publishedAt": "2026-12-11T13:27:06.295Z",
+  "totalBytes": 3295701,
+  "rawBaseUrl": "https://raw.githubusercontent.com/majantaho-pixel/KhataPOS-v.0.2/ota-live",
+  "bundleAssetName": "khatapos-web-bundle.zip",
+  "files": [
+    {
+      "path": "apple-touch-icon.png",
+      "sha256": "d2c70679da17c5d393ac581185bd6f5668bd3374f955d9a8bb22450688b3ebbf",
+      "size": 38941
+    },
+    {
+      "path": "assets/aistudio/Screenshot_2026_1211_161527_517d7079.jpg",
+      "sha256": "517d7079e9b349135fd9c0ee6c8c00b4a6735890a4e4cc227200ff363a52b845",
+      "size": 125768
+    },
+    {
+      "path": "assets/html2canvas-PT_RrX4L.js",
+      "sha256": "b8608638a3fafde10b5cbfe0605eeede510d5da76218119752a1cdf2624e4975",
+      "size": 199220
+    },
+    {
+      "path": "assets/index-CRWFKbXQ.css",
+      "sha256": "0a3a09063b6e04790d766a031b58bc58542df6a0d7b08e0831bda83acace7b96",
+      "size": 47503
+    },
+    {
+      "path": "assets/index-rZStLstU.js",
+      "sha256": "36d78c35bbacec8f3f54df92debb433d9ab4961c8ea97fd7f7d88da6d6a3c5bd",
+      "size": 1706769
+    },
+    {
+      "path": "assets/index.es-DEGmiELa.js",
+      "sha256": "212f73245909591afe6f95539e89531d29f3af4ed474a5adf52a1c6332a41a6e",
+      "size": 151262
+    },
+    {
+      "path": "assets/purify.es-BE41VYJF.js",
+      "sha256": "4bdea8676fa4833aabd64fcdb2cdd9c958941d8f92a44f3bb14523d3d7fad7f8",
+      "size": 30468
+    },
+    {
+      "path": "icon.svg",
+      "sha256": "ddfe7c7c422b2759c7e6739fb668403561030e27dd8bd998f9d86a20b67ed846",
+      "size": 1220
+    },
+    {
+      "path": "index.html",
+      "sha256": "d7afd1dd42c2863a319e5ac685c38d09ca68990c75ebb687e2ed376f1bcd6542",
+      "size": 1772
+    },
+    {
+      "path": "manifest.webmanifest",
+      "sha256": "38974d5eb50f0b2ec0ac2c415ad32b6ee6459ca13b4ce8463f54e0b6b01d1971",
+      "size": 576
+    },
+    {
+      "path": "pwa-192x192.png",
+      "sha256": "7cb858a361637f2d5a332418bd2c6b3ff6990370263612237e1322f71c2aa9ec",
+      "size": 42809
+    },
+    {
+      "path": "pwa-512x512.png",
+      "sha256": "c515ec661e62431f54315dcc960cdb4fca7fd7e5b1ff98bf51e8d1ba2a552a35",
+      "size": 250436
+    },
+    {
+      "path": "pwa-maskable-512x512.png",
+      "sha256": "b0eb47f8ea3fc2b9309f61ffb4ac047518c6bebced36644d150eeac823cc9b62",
+      "size": 153533
+    },
+    {
+      "path": "shared-ledger-preview.png",
+      "sha256": "418e1d4550314514d2b63e3e6be746645c32c408e7a4e49c25f1eed07623ede1",
+      "size": 188055
+    },
+    {
+      "path": "src/assets/images/khata_pos_logo_1796544076110.jpg",
+      "sha256": "b50a6a92d7a424e32daf1c05330fdb0903949efcaf061ebf0f69ad09ec7ec411",
+      "size": 357369
+    }
+  ]
+}
