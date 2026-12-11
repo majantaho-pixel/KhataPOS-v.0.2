@@ -97,7 +97,10 @@ import type { PreUpdateSafetyBackupResult } from './components/AppUpdateModal';
 import {
   isBiometricPromptActive,
   isSecurityConfigured,
+  isTxActionProofValid,
   resolveProtectedTabAccess,
+  type ProtectedTxAction,
+  type VerifiedTxActionProof,
 } from './utils/security';
 import { sortPosProducts } from './utils/recordsMetrics';
 import {
@@ -165,6 +168,13 @@ interface VerifiedActionProof {
   issuedAt: number;
 }
 
+interface PendingTxAuthRequest {
+  action: ProtectedTxAction;
+  customer: Customer;
+  entry: LedgerEntry;
+  onVerified: () => void;
+}
+
 function generateActionNonce(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
     return crypto.randomUUID();
@@ -222,6 +232,8 @@ export default function App() {
   cartLengthRef.current = cart.length;
   const [protectedWorkflow, setProtectedWorkflow] = useState<ProtectedWorkflow>(null);
   const authProofRef = useRef<VerifiedActionProof | null>(null);
+  const [pendingTxAuth, setPendingTxAuth] = useState<PendingTxAuthRequest | null>(null);
+  const txAuthProofRef = useRef<VerifiedTxActionProof | null>(null);
   const lastBackgroundAtRef = useRef<number | null>(null);
   const isSubmittingBillRef = useRef<boolean>(false);
   const syncRevisionRef = useRef<number>(0);
@@ -479,6 +491,8 @@ export default function App() {
         setCalculatorOpen(false);
         setProtectedTabUnlocked(false);
         setPendingTabAuth(null);
+        setPendingTxAuth(null);
+        txAuthProofRef.current = null;
         setIsAppLocked(true);
       }
     };
@@ -1097,11 +1111,35 @@ export default function App() {
     return changed ? updatedBills : bills;
   };
 
+  const handleRequestTransactionAuth = useCallback((req: PendingTxAuthRequest) => {
+    txAuthProofRef.current = null;
+    setPendingTxAuth(req);
+  }, []);
+
+  const handleClearTransactionAuth = useCallback(() => {
+    txAuthProofRef.current = null;
+  }, []);
+
   const handleUpdateKhataTransaction = (
     customerId: string,
     entryId: string,
     updates: LedgerEntryUpdateInput
   ) => {
+    const current = stateRef.current;
+    if (
+      !isTxActionProofValid({
+        proof: txAuthProofRef.current,
+        action: 'edit-tx',
+        customerId,
+        entryId,
+        security: current.security,
+        appLocked: isAppLocked,
+      })
+    ) {
+      showToast('PIN or Biometric verification required before editing transaction');
+      return;
+    }
+
     if (updates.amount !== undefined) {
       const cleanAmt = roundCurrency(Number(updates.amount));
       if (!Number.isFinite(Number(updates.amount)) || cleanAmt <= 0) {
@@ -1109,8 +1147,6 @@ export default function App() {
         return;
       }
     }
-
-    const current = stateRef.current;
     let found = false;
     let previousEntry: LedgerEntry | null = null;
     let updatedEntry: LedgerEntry | null = null;
@@ -1144,6 +1180,7 @@ export default function App() {
       nextBills = syncLinkedBillPaidAmount(current.bills, nextCustomers, linkedBillId);
     }
 
+    txAuthProofRef.current = null;
     persistState({ ...current, customers: nextCustomers, bills: nextBills }, true);
     showToast('Transaction updated');
   };
@@ -1156,6 +1193,19 @@ export default function App() {
     nextNote?: string;
   }): Promise<boolean> => {
     const current = stateRef.current;
+    if (
+      !isTxActionProofValid({
+        proof: txAuthProofRef.current,
+        action: 'edit-tx',
+        customerId: params.customerId,
+        entryId: params.entryId,
+        security: current.security,
+        appLocked: isAppLocked,
+      })
+    ) {
+      showToast('PIN or Biometric verification required before editing invoice');
+      return false;
+    }
     const result = applyEditedInvoiceUpdate({
       customers: current.customers,
       bills: current.bills,
@@ -1231,6 +1281,7 @@ export default function App() {
       true
     );
 
+    txAuthProofRef.current = null;
     const diffLabel =
       result.difference === 0
         ? 'No balance change'
@@ -1256,6 +1307,20 @@ export default function App() {
 
   const handleDeleteKhataTransaction = (customerId: string, entryId: string) => {
     const current = stateRef.current;
+    if (
+      !isTxActionProofValid({
+        proof: txAuthProofRef.current,
+        action: 'delete-tx',
+        customerId,
+        entryId,
+        security: current.security,
+        appLocked: isAppLocked,
+      })
+    ) {
+      showToast('PIN or Biometric verification required before deleting transaction');
+      return;
+    }
+
     let removedEntry: LedgerEntry | null = null;
 
     const nextCustomers = current.customers.map((c) => {
@@ -1279,6 +1344,20 @@ export default function App() {
     let nextBills = current.bills;
     if (deleted.billId && deleted.type === 'payment') {
       nextBills = syncLinkedBillPaidAmount(current.bills, nextCustomers, deleted.billId);
+    } else if (deleted.billId && deleted.type === 'bill') {
+      const stillReferencedAsBill = nextCustomers.some((c) =>
+        (c.ledger || []).some((e) => e.type === 'bill' && e.billId === deleted.billId)
+      );
+      if (!stillReferencedAsBill) {
+        nextBills = current.bills.map((b) =>
+          b.id === deleted.billId ? { ...b, status: 'cancelled' as const } : b
+        );
+        setActiveReceipt((prev) =>
+          prev && (prev.id === deleted.billId || prev.receiptTransactionId === deleted.id)
+            ? null
+            : prev
+        );
+      }
     }
 
     if (deleted.attachmentId) {
@@ -1297,6 +1376,7 @@ export default function App() {
       }
     }
 
+    txAuthProofRef.current = null;
     persistState({ ...current, customers: nextCustomers, bills: nextBills }, true);
     showToast('Transaction deleted');
   };
@@ -2240,6 +2320,8 @@ export default function App() {
             onUpdateCustomer={handleUpdateCustomer}
             onRequestDeleteCustomer={handleRequestDeleteCustomer}
             onRequestClearKhata={handleRequestClearKhata}
+            onRequestTransactionAuth={handleRequestTransactionAuth}
+            onClearTransactionAuth={handleClearTransactionAuth}
             onEnsureShareLink={handleEnsureCustomerShareLink}
             onRevokeShareLink={handleRevokeCustomerShareLink}
             onNotify={showToast}
@@ -2686,6 +2768,50 @@ export default function App() {
                 setSettingsSubScreen(target.subScreen || 'menu');
               }
             }
+          }}
+        />
+      )}
+
+      {/* Khata Transaction Edit / Delete Security Verification Gate */}
+      {pendingTxAuth && !isAppLocked && (
+        <AuthGateModal
+          mode="action-verify"
+          title={
+            pendingTxAuth.action === 'edit-tx'
+              ? 'Verify to Edit Transaction'
+              : 'Verify to Delete Transaction'
+          }
+          subtitle={`${pendingTxAuth.customer.name} · Rs. ${Math.round(
+            Number(pendingTxAuth.entry.amount || 0)
+          ).toLocaleString()}`}
+          security={state.security || {}}
+          onUpdateSecurity={handleUpdateSecurity}
+          onCancel={() => {
+            txAuthProofRef.current = null;
+            setPendingTxAuth(null);
+          }}
+          onOpenSecuritySettings={() => {
+            txAuthProofRef.current = null;
+            setPendingTxAuth(null);
+            handleSelectNavTab('settings', 'security');
+          }}
+          onVerified={() => {
+            if (!isSecurityConfigured(stateRef.current.security)) {
+              txAuthProofRef.current = null;
+              setPendingTxAuth(null);
+              showToast('Security configuration required first');
+              return;
+            }
+            const target = pendingTxAuth;
+            txAuthProofRef.current = {
+              nonce: generateActionNonce(),
+              action: target.action,
+              customerId: target.customer.id,
+              entryId: target.entry.id,
+              issuedAt: Date.now(),
+            };
+            setPendingTxAuth(null);
+            target.onVerified();
           }}
         />
       )}

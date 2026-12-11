@@ -16,7 +16,11 @@ import {
   evaluateCalculatorExpression,
   isIncompleteCalculatorExpression,
 } from '../src/utils/calculatorParser.ts';
-import { resolveReceiptPreviousKhataBalance } from '../src/utils/receiptGenerator.ts';
+import {
+  createReceiptPdfBlob,
+  resolveReceiptBalanceContext,
+  resolveReceiptPreviousKhataBalance,
+} from '../src/utils/receiptGenerator.ts';
 import {
   evaluateUpdateStatus,
   formatApkFileSize,
@@ -84,7 +88,7 @@ import {
   filterBillsForProfitPeriod,
   startNewProfitPeriod,
 } from '../src/utils/profitAndLots.ts';
-import { resolveProtectedTabAccess } from '../src/utils/security.ts';
+import { isTxActionProofValid, resolveProtectedTabAccess } from '../src/utils/security.ts';
 import type { Bill, Customer, Product, StockLot } from '../src/types.ts';
 
 // Tiny valid 1x1 JPEG base64 sample for fast attachment sync/binary/object-storage tests
@@ -2451,6 +2455,330 @@ async function runTests(): Promise<void> {
       assert.ok(buildWorkflow.includes('rm -f android/app/release.keystore'));
       assert.equal(buildWorkflow.includes('assembleDebug'), false);
       assert.equal(buildWorkflow.includes('keytool -genkeypair'), false);
+    });
+
+    await test('Transaction Edit/Delete auth gates block unverified, cancelled, wrong-entry, or locked actions and allow verified proofs', async () => {
+      const configuredSec = { pinHash: 'pbkdf2$100000$00$00', biometricEnabled: false };
+      const nowMs = Date.parse('2026-12-11T12:00:00Z');
+
+      // 1. Null proof (auth failed or cancelled) MUST block both edit and delete
+      assert.equal(
+        isTxActionProofValid({
+          proof: null,
+          action: 'edit-tx',
+          customerId: 'c_1',
+          entryId: 'tx_1',
+          security: configuredSec,
+          nowMs,
+        }),
+        false
+      );
+      assert.equal(
+        isTxActionProofValid({
+          proof: null,
+          action: 'delete-tx',
+          customerId: 'c_1',
+          entryId: 'tx_1',
+          security: configuredSec,
+          nowMs,
+        }),
+        false
+      );
+
+      // 2. Unconfigured security MUST block
+      assert.equal(
+        isTxActionProofValid({
+          proof: { nonce: 'n1', action: 'edit-tx', customerId: 'c_1', entryId: 'tx_1', issuedAt: nowMs },
+          action: 'edit-tx',
+          customerId: 'c_1',
+          entryId: 'tx_1',
+          security: {},
+          nowMs,
+        }),
+        false
+      );
+
+      // 3. Mismatched action / entryId / customerId / locked / expired MUST block
+      const validEditProof = {
+        nonce: 'nonce_ok_1',
+        action: 'edit-tx' as const,
+        customerId: 'c_1',
+        entryId: 'tx_1',
+        issuedAt: nowMs - 1000,
+      };
+      assert.equal(
+        isTxActionProofValid({
+          proof: validEditProof,
+          action: 'delete-tx',
+          customerId: 'c_1',
+          entryId: 'tx_1',
+          security: configuredSec,
+          nowMs,
+        }),
+        false
+      );
+      assert.equal(
+        isTxActionProofValid({
+          proof: validEditProof,
+          action: 'edit-tx',
+          customerId: 'c_1',
+          entryId: 'tx_other',
+          security: configuredSec,
+          nowMs,
+        }),
+        false
+      );
+      assert.equal(
+        isTxActionProofValid({
+          proof: validEditProof,
+          action: 'edit-tx',
+          customerId: 'c_1',
+          entryId: 'tx_1',
+          security: configuredSec,
+          appLocked: true,
+          nowMs,
+        }),
+        false
+      );
+      assert.equal(
+        isTxActionProofValid({
+          proof: validEditProof,
+          action: 'edit-tx',
+          customerId: 'c_1',
+          entryId: 'tx_1',
+          security: configuredSec,
+          nowMs: nowMs + 20 * 60 * 1000,
+        }),
+        false
+      );
+
+      // 4. Valid proof passes & UI source wires Edit/Delete through AuthGateModal while keeping Receipt/PDF unblocked
+      assert.equal(
+        isTxActionProofValid({
+          proof: validEditProof,
+          action: 'edit-tx',
+          customerId: 'c_1',
+          entryId: 'tx_1',
+          security: configuredSec,
+          nowMs,
+        }),
+        true
+      );
+      const khataSrc = fs.readFileSync(
+        path.resolve(process.cwd(), 'src/components/KhataView.tsx'),
+        'utf8'
+      );
+      assert.ok(khataSrc.includes("action: 'edit-tx'"));
+      assert.ok(khataSrc.includes("action: 'delete-tx'"));
+      assert.ok(khataSrc.includes('onOpenBillReceipt(activeCustomer.id, entry)'));
+    });
+
+    await test('Historical & recent Khata transactions edit/delete accurately and reopen/build receipts with exact selected transaction details', async () => {
+      const products: Product[] = [
+        { id: 'p_rice', name: 'Basmati Rice', type: 'loose', price: 320, costPrice: 280, stock: 50, lowLimit: 5 },
+      ];
+
+      // Customer with 3 historical/recent entries from different dates:
+      // 1) Very old legacy 2024 Udhar bill without a Bill record (Rs. 1,200)
+      // 2) Old 2025 POS Udhar Bill #B-801 (Rs. 640) + Partial payment linked to #B-801 (Rs. 200)
+      // 3) Recent 2026 Manual Udhar (Rs. 500) + Recent Cash payment (Rs. 300)
+      // Total supplied = 1200 + 640 + 500 = 2340; Total paid = 200 + 300 = 500 -> Net balance = 1840 DEBIT
+      const oldBill: Bill = {
+        id: 'B-801',
+        date: '2025-05-10T11:30:00.000Z',
+        paymentMode: 'Udhar',
+        customerName: 'Tariq Mehmood',
+        customerId: 'c_hist',
+        total: 640,
+        paidAmount: 200,
+        totalProfit: 80,
+        status: 'completed',
+        items: [
+          {
+            productId: 'p_rice',
+            name: 'Basmati Rice',
+            type: 'loose',
+            qty: 2,
+            qtyLabel: '2 kg',
+            rate: 320,
+            costPrice: 280,
+            total: 640,
+            profit: 80,
+          },
+        ],
+      };
+
+      const customer: Customer = {
+        id: 'c_hist',
+        name: 'Tariq Mehmood',
+        phone: '03009998877',
+        portalCode: 'TAR-801',
+        balance: 1840,
+        ledger: [
+          {
+            id: 'tx_recent_pay',
+            type: 'payment',
+            date: '2026-12-01T15:00:00.000Z',
+            amount: 300,
+            note: 'December cash recovery',
+          },
+          {
+            id: 'tx_recent_manual',
+            type: 'bill',
+            date: '2026-11-20T12:00:00.000Z',
+            amount: 500,
+            entrySource: 'manual_udhar',
+            note: 'Parchee November',
+          },
+          {
+            id: 'tx_old_partial_pay',
+            type: 'payment',
+            date: '2025-05-10T11:30:01.000Z',
+            amount: 200,
+            billId: 'B-801',
+            entrySource: 'payment',
+            note: 'Cash paid with Bill #B-801',
+          },
+          {
+            id: 'tx_old_pos_bill',
+            type: 'bill',
+            date: '2025-05-10T11:30:00.000Z',
+            amount: 640,
+            billId: 'B-801',
+            entrySource: 'pos_bill',
+          },
+          {
+            id: 'tx_very_old_legacy',
+            type: 'bill',
+            date: '2024-03-15T09:00:00.000Z',
+            amount: 1200,
+            note: 'Old 2024 register balance',
+          },
+        ],
+      };
+
+      // 1. Reopen receipt for VERY OLD legacy 2024 entry (must use 2024 date, Rs. 1200, note, NOT latest 2026 tx!)
+      const veryOldEntry = customer.ledger.find((e) => e.id === 'tx_very_old_legacy')!;
+      const legacySnapshot = buildBillSnapshotForLedgerEntry({
+        bill: null,
+        customer,
+        entry: veryOldEntry,
+        products,
+      });
+      assert.equal(legacySnapshot.customerName, 'Tariq Mehmood');
+      assert.equal(legacySnapshot.date, '2024-03-15T09:00:00.000Z');
+      assert.equal(legacySnapshot.total, 1200);
+      assert.equal(legacySnapshot.items[0].name, 'Old 2024 register balance');
+      const legacyCtx = resolveReceiptBalanceContext(customer, legacySnapshot);
+      assert.equal(legacyCtx.previousBalance, 0);
+      assert.equal(legacyCtx.balanceAfterTransaction, 1200);
+      assert.equal(legacyCtx.isLatestEntry, false);
+
+      // 2. Reopen receipt for OLD payment linked to #B-801 (must NOT return the Rs. 640 bill!)
+      const oldPartialPayEntry = customer.ledger.find((e) => e.id === 'tx_old_partial_pay')!;
+      const paySnapshot = buildBillSnapshotForLedgerEntry({
+        bill: oldBill,
+        customer,
+        entry: oldPartialPayEntry,
+        products,
+      });
+      assert.equal(paySnapshot.receiptKind, 'payment');
+      assert.equal(paySnapshot.total, 200);
+      assert.equal(paySnapshot.date, '2025-05-10T11:30:01.000Z');
+      assert.equal(paySnapshot.items[0].name, 'Cash paid with Bill #B-801');
+      const payCtx = resolveReceiptBalanceContext(customer, paySnapshot);
+      assert.equal(payCtx.previousBalance, 1840); // 1200 + 640
+      assert.equal(payCtx.balanceAfterTransaction, 1640); // 1840 - 200
+      assert.equal(payCtx.isLatestEntry, false);
+
+      // 3. Reopen receipt for Manual Udhar & Recent Cash Payment
+      const manualEntry = customer.ledger.find((e) => e.id === 'tx_recent_manual')!;
+      const manualSnapshot = buildBillSnapshotForLedgerEntry({
+        bill: null,
+        customer,
+        entry: manualEntry,
+        products,
+      });
+      assert.equal(manualSnapshot.receiptKind, 'manual_udhar');
+      assert.equal(manualSnapshot.total, 500);
+      assert.equal(manualSnapshot.date, '2026-11-20T12:00:00.000Z');
+      assert.equal(manualSnapshot.items[0].name, 'Parchee November');
+
+      const recentPayEntry = customer.ledger.find((e) => e.id === 'tx_recent_pay')!;
+      const recentPaySnapshot = buildBillSnapshotForLedgerEntry({
+        bill: null,
+        customer,
+        entry: recentPayEntry,
+        products,
+      });
+      assert.equal(recentPaySnapshot.receiptKind, 'payment');
+      assert.equal(recentPaySnapshot.total, 300);
+      assert.equal(recentPaySnapshot.items[0].name, 'December cash recovery');
+      const recentPayCtx = resolveReceiptBalanceContext(customer, recentPaySnapshot);
+      assert.equal(recentPayCtx.previousBalance, 2140);
+      assert.equal(recentPayCtx.balanceAfterTransaction, 1840);
+      assert.equal(recentPayCtx.isLatestEntry, true);
+
+      // Verify PDF receipt generation works cleanly on historical snapshot
+      const pdfBlob = createReceiptPdfBlob({
+        dataUrl: SAMPLE_JPEG_DATA_URL,
+        mimeType: 'image/jpeg',
+        width: 760,
+        height: 900,
+      });
+      assert.equal(pdfBlob.type, 'application/pdf');
+      const pdfHead = Buffer.from(await pdfBlob.slice(0, 5).arrayBuffer()).toString('ascii');
+      assert.equal(pdfHead, '%PDF-');
+
+      // 4. Edit VERY OLD 2024 legacy transaction from 1200 -> 1000 & confirm isolation + accurate balance
+      const editOldRes = applyEditedInvoiceUpdate({
+        customers: [customer],
+        bills: [oldBill],
+        products,
+        customerId: 'c_hist',
+        entryId: 'tx_very_old_legacy',
+        editedLines: [
+          {
+            lineId: createInvoiceLineId(),
+            name: 'Old 2024 Atta Sack',
+            type: 'packed',
+            qty: 1,
+            unit: 'pc',
+            rate: 1000,
+          },
+        ],
+        nextDateIso: '2024-03-15T09:00:00.000Z',
+        nextNote: 'Old 2024 register corrected',
+      });
+      assert.equal(editOldRes.ok, true);
+      assert.equal(editOldRes.difference, -200);
+      assert.equal(editOldRes.updatedCustomer?.balance, 1640); // 1840 - 200
+      // Unrelated recent transactions stay untouched
+      assert.equal(editOldRes.updatedCustomer?.ledger.find((e) => e.id === 'tx_recent_pay')?.amount, 300);
+      assert.equal(editOldRes.updatedCustomer?.ledger.find((e) => e.id === 'tx_recent_manual')?.amount, 500);
+
+      // 5. Edit recent payment 300 -> 450 -> net balance drops 150 (1640 -> 1490)
+      const editRecentPay = updateCustomerLedgerEntry(
+        editOldRes.updatedCustomer!.ledger,
+        'tx_recent_pay',
+        { amount: 450, note: 'December cash recovery updated' }
+      );
+      assert.equal(editRecentPay.found, true);
+      assert.equal(editRecentPay.accounting.netBalance, 1490);
+
+      // 6. Delete historical Manual Udhar (500) -> net balance becomes 990; Records summary matches
+      const afterDel = deleteCustomerLedgerEntry(editRecentPay.nextLedger, 'tx_recent_manual');
+      assert.equal(afterDel.found, true);
+      assert.equal(afterDel.accounting.netBalance, 990);
+      const updatedCust: Customer = {
+        ...editOldRes.updatedCustomer!,
+        balance: afterDel.accounting.netBalance,
+        ledger: afterDel.nextLedger,
+      };
+      const records = computeRecordsSummary([oldBill], [updatedCust], 'all');
+      assert.equal(records.totalOutstandingUdhar, 990);
+      assert.equal(records.totalDigitalSales, 640);
+      assert.equal(records.cashOnlineCollected, 200 + 450);
     });
 
     console.log(`\nAll ${passed} KhataPOS automated tests passed!`);

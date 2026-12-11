@@ -155,12 +155,31 @@ function drawDashedDivider(
   ctx.restore();
 }
 
+function formatReceiptDate(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return String(iso || '').slice(0, 16);
+  const sameYear = d.getFullYear() === new Date().getFullYear();
+  if (sameYear) {
+    return formatDate(iso) || String(iso || '').slice(0, 16);
+  }
+  const datePart = d.toLocaleDateString([], {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  });
+  const timePart = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  return `${datePart}, ${timePart}`;
+}
+
 function resolvePaymentSummary(bill: Bill): {
   modeBadge: string;
   paidAmount: number;
   remainingUdhar: number;
 } {
   const total = Math.max(0, Math.round(bill.total || 0));
+  if (bill.receiptKind === 'payment') {
+    return { modeBadge: 'PAYMENT RECEIVED', paidAmount: total, remainingUdhar: 0 };
+  }
   if (bill.paymentMode === 'Cash') {
     const paid = typeof bill.paidAmount === 'number' ? Math.min(total, Math.max(0, Math.round(bill.paidAmount))) : total;
     return { modeBadge: 'CASH · PAID', paidAmount: paid, remainingUdhar: Math.max(0, total - paid) };
@@ -177,16 +196,28 @@ function resolvePaymentSummary(bill: Bill): {
   if (paid >= total && total > 0) {
     return { modeBadge: 'UDHAR · SETTLED', paidAmount: paid, remainingUdhar: 0 };
   }
-  return { modeBadge: 'UDHAR (KHATA)', paidAmount: paid, remainingUdhar: remaining };
+  return {
+    modeBadge: bill.receiptKind === 'manual_udhar' ? 'MANUAL UDHAR' : 'UDHAR (KHATA)',
+    paidAmount: paid,
+    remainingUdhar: remaining,
+  };
 }
 
-export function resolveReceiptPreviousKhataBalance(
+export function resolveReceiptBalanceContext(
   customer: Customer | null,
   bill: Bill
-): number | null {
-  if (!customer || !bill?.id) return null;
+): {
+  previousBalance: number | null;
+  balanceAfterTransaction: number | null;
+  isLatestEntry: boolean;
+} {
+  if (!customer || !bill?.id) {
+    return { previousBalance: null, balanceAfterTransaction: null, isLatestEntry: true };
+  }
   const acc = computeCustomerAccounting(customer);
-  if (acc.computedLedger.length === 0) return null;
+  if (acc.computedLedger.length === 0) {
+    return { previousBalance: null, balanceAfterTransaction: null, isLatestEntry: true };
+  }
 
   // Match computeLedgerAccounting chronological sort: oldest first (ts asc, array index desc)
   const chrono = acc.computedLedger
@@ -203,12 +234,38 @@ export function resolveReceiptPreviousKhataBalance(
       return b.idx - a.idx;
     });
 
-  const billEntryIdx = chrono.findIndex(
-    (item) => item.entry.billId === bill.id || item.entry.id === bill.id
-  );
-  if (billEntryIdx === -1) return null;
-  if (billEntryIdx === 0) return 0;
-  return chrono[billEntryIdx - 1].entry.runningNetBalance;
+  let entryIdx = -1;
+  if (bill.receiptTransactionId) {
+    entryIdx = chrono.findIndex((item) => item.entry.id === bill.receiptTransactionId);
+  }
+  if (entryIdx === -1) {
+    entryIdx = chrono.findIndex((item) => item.entry.id === bill.id);
+  }
+  if (entryIdx === -1) {
+    entryIdx = chrono.findIndex(
+      (item) => item.entry.billId === bill.id && item.entry.type === 'bill'
+    );
+  }
+  if (entryIdx === -1) {
+    entryIdx = chrono.findIndex((item) => item.entry.billId === bill.id);
+  }
+
+  if (entryIdx === -1) {
+    return { previousBalance: null, balanceAfterTransaction: null, isLatestEntry: true };
+  }
+
+  return {
+    previousBalance: entryIdx === 0 ? 0 : chrono[entryIdx - 1].entry.runningNetBalance,
+    balanceAfterTransaction: chrono[entryIdx].entry.runningNetBalance,
+    isLatestEntry: entryIdx === chrono.length - 1,
+  };
+}
+
+export function resolveReceiptPreviousKhataBalance(
+  customer: Customer | null,
+  bill: Bill
+): number | null {
+  return resolveReceiptBalanceContext(customer, bill).previousBalance;
 }
 
 export function generateReceiptCanvasData(params: {
@@ -223,10 +280,32 @@ export function generateReceiptCanvasData(params: {
   const contentW = width - padX * 2;
   const acc = customer ? computeCustomerAccounting(customer) : null;
   const payment = resolvePaymentSummary(bill);
+  const isPaymentReceipt = bill.receiptKind === 'payment';
   const isUdharReceipt = bill.paymentMode === 'Udhar' || payment.remainingUdhar > 0;
-  const previousKhataBalance = isUdharReceipt
-    ? resolveReceiptPreviousKhataBalance(customer, bill)
-    : null;
+  const balanceCtx =
+    isUdharReceipt || isPaymentReceipt
+      ? resolveReceiptBalanceContext(customer, bill)
+      : { previousBalance: null, balanceAfterTransaction: null, isLatestEntry: true };
+  const previousKhataBalance = balanceCtx.previousBalance;
+
+  const effectiveItems =
+    Array.isArray(bill.items) && bill.items.length > 0
+      ? bill.items
+      : [
+          {
+            name: String(bill.note || '').trim() || (isPaymentReceipt ? 'Khata Payment Received' : 'Ration Items (Udhar)'),
+            qtyLabel: '-',
+            rate: Math.max(0, Math.round(bill.total || 0)),
+            total: Math.max(0, Math.round(bill.total || 0)),
+          },
+        ];
+
+  const cleanNote = String(bill.note || '').trim();
+  const noteAlreadyShownInRow =
+    Boolean(cleanNote) &&
+    effectiveItems.length === 1 &&
+    effectiveItems[0].name.trim().toLowerCase() === cleanNote.toLowerCase();
+  const displayNoteText = cleanNote && !noteAlreadyShownInRow ? `Note: ${cleanNote}` : '';
 
   // Measure layout using a scratch canvas with exact draw fonts before sizing canvas
   const scratch = document.createElement('canvas');
@@ -241,11 +320,14 @@ export function generateReceiptCanvasData(params: {
   const shopLines = wrapTextLines(mctx, displayShop.toUpperCase(), contentW - 32);
 
   mctx.font = '600 20px "Plus Jakarta Sans", Arial, sans-serif';
-  const itemLayouts = bill.items.map((item) => {
+  const itemLayouts = effectiveItems.map((item) => {
     const nameLines = wrapTextLines(mctx, item.name, 295);
     const rowHeight = Math.max(44, nameLines.length * 26 + 14);
     return { item, nameLines, rowHeight };
   });
+
+  mctx.font = '500 16px "Plus Jakarta Sans", Arial, sans-serif';
+  const noteLines = displayNoteText ? wrapTextLines(mctx, displayNoteText, contentW - 20) : [];
 
   // Compute exact Y positions deterministically so long receipts never clip or overflow
   const headerStartY = 52;
@@ -259,7 +341,9 @@ export function generateReceiptCanvasData(params: {
   const itemsStartY = tableHeaderY + tableHeaderH + 4;
   const itemsTotalHeight = itemLayouts.reduce((sum, row) => sum + row.rowHeight, 0);
   const postItemsY = itemsStartY + itemsTotalHeight;
-  const summaryDividerY = postItemsY + 14;
+  const noteBlockTopY = postItemsY + 12;
+  const noteHeight = noteLines.length > 0 ? noteLines.length * 22 + 8 : 0;
+  const summaryDividerY = postItemsY + 14 + noteHeight;
   const grandTotalY = summaryDividerY + 38;
 
   interface SummaryRow {
@@ -272,7 +356,7 @@ export function generateReceiptCanvasData(params: {
   }
 
   const summaryRows: SummaryRow[] = [];
-  if (payment.paidAmount > 0) {
+  if (payment.paidAmount > 0 && !isPaymentReceipt) {
     summaryRows.push({
       label: 'Amount Paid',
       value: `Rs. ${payment.paidAmount.toLocaleString()}`,
@@ -312,13 +396,36 @@ export function generateReceiptCanvasData(params: {
       valueFont: '700 19px "JetBrains Mono", monospace',
     });
   }
+  if (
+    !balanceCtx.isLatestEntry &&
+    balanceCtx.balanceAfterTransaction !== null
+  ) {
+    const afterBal = balanceCtx.balanceAfterTransaction;
+    const afterLabel =
+      afterBal > 0
+        ? 'Balance After Transaction (Udhar)'
+        : afterBal < 0
+          ? 'Balance After Transaction (Advance)'
+          : 'Balance After Transaction (Settled)';
+    const afterColor =
+      afterBal > 0 ? '#be123c' : afterBal < 0 ? '#047857' : '#475569';
+    summaryRows.push({
+      label: afterLabel,
+      value: formatPlainRupees(afterBal),
+      labelColor: '#334155',
+      valueColor: afterColor,
+      labelFont: '700 18px "Plus Jakarta Sans", Arial, sans-serif',
+      valueFont: '700 19px "JetBrains Mono", monospace',
+    });
+  }
   if (acc) {
+    const prefix = balanceCtx.isLatestEntry ? 'Updated Khata Balance' : 'Current Khata Balance';
     const statusLabel =
       acc.status === 'DEBIT'
-        ? 'Updated Khata Balance (Udhar)'
+        ? `${prefix} (Udhar)`
         : acc.status === 'CREDIT'
-          ? 'Updated Khata Balance (Advance)'
-          : 'Updated Khata Balance (Settled)';
+          ? `${prefix} (Advance)`
+          : `${prefix} (Settled)`;
     const statusColor =
       acc.status === 'DEBIT'
         ? '#be123c'
@@ -380,22 +487,30 @@ export function generateReceiptCanvasData(params: {
 
   ctx.fillStyle = '#64748b';
   ctx.font = '600 16px "Plus Jakarta Sans", Arial, sans-serif';
-  ctx.fillText('DIGITAL BILL RECEIPT · KHATAPOS', width / 2, subtitleY);
+  ctx.fillText(
+    isPaymentReceipt ? 'PAYMENT RECEIPT · KHATAPOS' : 'DIGITAL BILL RECEIPT · KHATAPOS',
+    width / 2,
+    subtitleY
+  );
 
   drawDashedDivider(ctx, padX, width - padX, topDividerY);
 
-  // Customer Information Box (Preserved strictly unchanged)
+  // Customer Information Box
   ctx.fillStyle = '#f8fafc';
   ctx.fillRect(padX, metaY, contentW, metaBoxH);
   ctx.strokeStyle = '#e2e8f0';
   ctx.lineWidth = 1.5;
   ctx.strokeRect(padX, metaY, contentW, metaBoxH);
 
-  // Bill # & Payment badge
+  // Bill / Receipt # & Payment badge
   ctx.textAlign = 'left';
   ctx.fillStyle = '#0f172a';
   ctx.font = '700 20px "JetBrains Mono", monospace';
-  ctx.fillText(`BILL #${bill.id}`, padX + 18, metaY + 34);
+  ctx.fillText(
+    isPaymentReceipt ? `RECEIPT #${bill.id}` : `BILL #${bill.id}`,
+    padX + 18,
+    metaY + 34
+  );
 
   ctx.textAlign = 'right';
   ctx.fillStyle = payment.remainingUdhar > 0 ? '#be123c' : '#047857';
@@ -412,7 +527,7 @@ export function generateReceiptCanvasData(params: {
   ctx.textAlign = 'right';
   ctx.fillStyle = '#64748b';
   ctx.font = '500 17px "JetBrains Mono", monospace';
-  ctx.fillText(formatDate(bill.date) || bill.date.slice(0, 16), width - padX - 18, metaY + 68);
+  ctx.fillText(formatReceiptDate(bill.date), width - padX - 18, metaY + 68);
 
   if (customer?.phone) {
     ctx.textAlign = 'left';
@@ -436,7 +551,7 @@ export function generateReceiptCanvasData(params: {
   ctx.fillStyle = '#334155';
   ctx.font = '700 16px "Plus Jakarta Sans", Arial, sans-serif';
   ctx.textAlign = 'left';
-  ctx.fillText('PRODUCT', padX + 10, tableHeaderY + 26);
+  ctx.fillText(isPaymentReceipt ? 'DESCRIPTION' : 'PRODUCT', padX + 10, tableHeaderY + 26);
   ctx.textAlign = 'right';
   ctx.fillText('QTY', padX + 435, tableHeaderY + 26);
   ctx.fillText('RATE', padX + 545, tableHeaderY + 26);
@@ -481,13 +596,24 @@ export function generateReceiptCanvasData(params: {
     rowY += rowHeight;
   }
 
-  // Open Paper Financial Summary (No heavy nested card box)
+  if (noteLines.length > 0) {
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#475569';
+    ctx.font = '500 16px "Plus Jakarta Sans", Arial, sans-serif';
+    let ny = noteBlockTopY + 14;
+    for (const nLine of noteLines) {
+      ctx.fillText(nLine, padX + 10, ny);
+      ny += 22;
+    }
+  }
+
+  // Open Paper Financial Summary
   drawDashedDivider(ctx, padX, width - padX, summaryDividerY, '#94a3b8');
 
   ctx.textAlign = 'left';
   ctx.fillStyle = '#0f172a';
   ctx.font = '800 24px "Plus Jakarta Sans", Arial, sans-serif';
-  ctx.fillText('GRAND TOTAL', padX + 10, grandTotalY);
+  ctx.fillText(isPaymentReceipt ? 'TOTAL PAID' : 'GRAND TOTAL', padX + 10, grandTotalY);
   ctx.textAlign = 'right';
   ctx.font = '800 26px "JetBrains Mono", monospace';
   ctx.fillText(`Rs. ${Math.round(bill.total).toLocaleString()}`, width - padX - 10, grandTotalY);

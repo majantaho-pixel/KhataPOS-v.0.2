@@ -201,10 +201,18 @@ export function buildEditableInvoiceLines(params: {
   }
 
   const fallbackTotal = Math.max(0, roundCurrency(Number(entry.amount || 0)));
+  const legacySummary =
+    typeof (entry as { itemsSummary?: unknown }).itemsSummary === 'string'
+      ? String((entry as { itemsSummary?: unknown }).itemsSummary).trim()
+      : '';
+  const fallbackName =
+    String(entry.note || '').trim() ||
+    legacySummary ||
+    (entry.entrySource === 'manual_udhar' ? 'Manual Udhar Bill' : 'Ration Items (Udhar)');
   return [
     {
       lineId: createInvoiceLineId(),
-      name: String(entry.note || '').trim() || 'Ration Items (Udhar)',
+      name: fallbackName,
       type: 'packed',
       qty: 1,
       unit: 'pc',
@@ -220,9 +228,50 @@ export function buildBillSnapshotForLedgerEntry(params: {
   products?: Product[];
 }): Bill {
   const { bill, customer, entry, products = [] } = params;
-  if (bill) {
-    return bill;
+
+  if (entry.type === 'payment') {
+    const payAmount = Math.max(0, roundCurrency(Number(entry.amount || 0)));
+    const description =
+      String(entry.note || '').trim() ||
+      (entry.billId ? `Payment for Bill #${entry.billId}` : 'Khata Payment Received');
+    return {
+      id: entry.billId ? `${entry.billId}-PAY` : entry.id,
+      date: entry.date,
+      paymentMode: 'Cash',
+      customerName: customer.name,
+      customerId: customer.id,
+      total: payAmount,
+      paidAmount: payAmount,
+      status: 'completed',
+      receiptKind: 'payment',
+      receiptTransactionId: entry.id,
+      ...(entry.note ? { note: entry.note } : {}),
+      items: [
+        {
+          name: description,
+          type: 'packed',
+          qty: 1,
+          qtyLabel: '1',
+          rate: payAmount,
+          total: payAmount,
+        },
+      ],
+      editHistory: entry.editHistory,
+    };
   }
+
+  const receiptKind = entry.entrySource === 'manual_udhar' ? 'manual_udhar' : 'bill';
+
+  if (bill) {
+    return {
+      ...bill,
+      customerName: customer.name || bill.customerName,
+      receiptKind,
+      receiptTransactionId: entry.id,
+      ...(entry.note ? { note: entry.note } : {}),
+    };
+  }
+
   const lines = buildEditableInvoiceLines({ entry, products });
   const items: BillItem[] = lines.map((line) => {
     const effectiveQty = computeEditableLineEffectiveQty(line);
@@ -244,6 +293,7 @@ export function buildBillSnapshotForLedgerEntry(params: {
     };
   });
 
+  const entryTotal = Math.max(0, roundCurrency(Number(entry.amount || 0)));
   const paidFromSameBill = (customer.ledger || [])
     .filter((e) => e.type === 'payment' && entry.billId && e.billId === entry.billId)
     .reduce((sum, e) => sum + Math.max(0, roundCurrency(Number(e.amount))), 0);
@@ -254,10 +304,13 @@ export function buildBillSnapshotForLedgerEntry(params: {
     paymentMode: 'Udhar',
     customerName: customer.name,
     customerId: customer.id,
-    total: roundCurrency(Number(entry.amount || 0)),
-    paidAmount: Math.min(roundCurrency(Number(entry.amount || 0)), paidFromSameBill),
+    total: entryTotal,
+    paidAmount: Math.min(entryTotal, paidFromSameBill),
     totalProfit: items.reduce((sum, it) => sum + (it.profit || 0), 0),
     status: 'completed',
+    receiptKind,
+    receiptTransactionId: entry.id,
+    ...(entry.note ? { note: entry.note } : {}),
     items,
     editHistory: entry.editHistory,
   };

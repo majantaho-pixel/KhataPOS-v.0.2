@@ -409,6 +409,47 @@ export function resolveProtectedTabAccess(params: {
   };
 }
 
+export type ProtectedTxAction = 'edit-tx' | 'delete-tx';
+
+export interface VerifiedTxActionProof {
+  nonce: string;
+  action: ProtectedTxAction;
+  customerId: string;
+  entryId: string;
+  issuedAt: number;
+}
+
+export function isTxActionProofValid(params: {
+  proof: VerifiedTxActionProof | null | undefined;
+  action: ProtectedTxAction;
+  customerId: string;
+  entryId: string;
+  security?: SecuritySettings;
+  appLocked?: boolean;
+  nowMs?: number;
+  maxAgeMs?: number;
+}): boolean {
+  const {
+    proof,
+    action,
+    customerId,
+    entryId,
+    security,
+    appLocked = false,
+    nowMs = Date.now(),
+    maxAgeMs = 15 * 60 * 1000,
+  } = params;
+
+  if (!proof || appLocked) return false;
+  if (!isSecurityConfigured(security)) return false;
+  if (proof.action !== action) return false;
+  if (proof.customerId !== customerId || proof.entryId !== entryId) return false;
+  if (!Number.isFinite(proof.issuedAt) || nowMs - proof.issuedAt < 0 || nowMs - proof.issuedAt > maxAgeMs) {
+    return false;
+  }
+  return Boolean(proof.nonce && proof.nonce.trim().length > 0);
+}
+
 export async function checkBiometricAvailability(): Promise<{
   available: boolean;
   strongKeystore?: boolean;

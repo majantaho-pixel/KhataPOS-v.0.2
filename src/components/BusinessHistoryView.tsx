@@ -70,6 +70,7 @@ export const BusinessHistoryView: React.FC<BusinessHistoryViewProps> = ({
     const oneDayMs = 24 * 60 * 60 * 1000;
 
     const list = bills.filter((b) => {
+      if (b.status === 'cancelled') return false;
       const ts = Date.parse(b.date);
       if (Number.isNaN(ts)) return datePreset === 'all';
 

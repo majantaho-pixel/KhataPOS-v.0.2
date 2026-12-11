@@ -129,6 +129,9 @@ export interface Bill {
   status?: 'completed' | 'cancelled';
   items: BillItem[];
   editHistory?: InvoiceEditAuditEntry[];
+  receiptKind?: 'bill' | 'payment' | 'manual_udhar';
+  receiptTransactionId?: string;
+  note?: string;
 }
 
 export interface StockLot {

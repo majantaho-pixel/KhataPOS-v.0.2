@@ -89,6 +89,13 @@ interface KhataViewProps {
   onUpdateCustomer: (customerId: string, name: string, phone: string) => void;
   onRequestDeleteCustomer: (customer: Customer) => void;
   onRequestClearKhata: (customer: Customer) => void;
+  onRequestTransactionAuth: (params: {
+    action: 'edit-tx' | 'delete-tx';
+    customer: Customer;
+    entry: LedgerEntry;
+    onVerified: () => void;
+  }) => void;
+  onClearTransactionAuth?: () => void;
   onEnsureShareLink: (customerId: string, regenerate?: boolean) => Promise<string | null>;
   onRevokeShareLink: (customerId: string) => Promise<void>;
   onNotify: (msg: string) => void;
@@ -134,6 +141,8 @@ export const KhataView: React.FC<KhataViewProps> = ({
   onUpdateCustomer,
   onRequestDeleteCustomer,
   onRequestClearKhata,
+  onRequestTransactionAuth,
+  onClearTransactionAuth,
   onEnsureShareLink,
   onRevokeShareLink,
   onNotify,
@@ -786,20 +795,25 @@ export const KhataView: React.FC<KhataViewProps> = ({
                           )}
 
                           <div className="mt-2.5 pt-2 border-t border-slate-100 flex items-center justify-end gap-2">
-                            {entry.type === 'bill' && !isManualUdhar && (
-                              <button
-                                type="button"
-                                onClick={() => onOpenBillReceipt(activeCustomer.id, entry)}
-                                aria-label={`Open receipt and PDF for ${entryTitle}`}
-                                className="min-h-[32px] px-2.5 py-1 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 text-[11px] font-semibold rounded-lg inline-flex items-center gap-1 transition-colors"
-                              >
-                                <FileText className="w-3 h-3" />
-                                <span>Receipt / PDF</span>
-                              </button>
-                            )}
                             <button
                               type="button"
-                              onClick={() => openEditTransaction(entry)}
+                              onClick={() => onOpenBillReceipt(activeCustomer.id, entry)}
+                              aria-label={`Open receipt and PDF for ${entryTitle}`}
+                              className="min-h-[32px] px-2.5 py-1 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 text-[11px] font-semibold rounded-lg inline-flex items-center gap-1 transition-colors"
+                            >
+                              <FileText className="w-3 h-3" />
+                              <span>Receipt / PDF</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onRequestTransactionAuth({
+                                  action: 'edit-tx',
+                                  customer: activeCustomer,
+                                  entry,
+                                  onVerified: () => openEditTransaction(entry),
+                                })
+                              }
                               aria-label={`Edit ${entryTitle} transaction`}
                               className="min-h-[32px] px-2.5 py-1 bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-700 text-[11px] font-semibold rounded-lg inline-flex items-center gap-1 transition-colors"
                             >
@@ -809,10 +823,16 @@ export const KhataView: React.FC<KhataViewProps> = ({
                             <button
                               type="button"
                               onClick={() =>
-                                setPendingWarning({
-                                  type: 'delete-tx',
+                                onRequestTransactionAuth({
+                                  action: 'delete-tx',
                                   customer: activeCustomer,
                                   entry,
+                                  onVerified: () =>
+                                    setPendingWarning({
+                                      type: 'delete-tx',
+                                      customer: activeCustomer,
+                                      entry,
+                                    }),
                                 })
                               }
                               aria-label={`Delete ${entryTitle} transaction`}
@@ -1216,7 +1236,10 @@ export const KhataView: React.FC<KhataViewProps> = ({
       {editingEntry && activeCustomer && (
         <div
           className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center bg-slate-950/60 backdrop-blur-xs p-0 sm:p-4"
-          onClick={() => setEditingEntry(null)}
+          onClick={() => {
+            onClearTransactionAuth?.();
+            setEditingEntry(null);
+          }}
           role="dialog"
           aria-modal="true"
           aria-labelledby="edit-tx-title"
@@ -1240,7 +1263,10 @@ export const KhataView: React.FC<KhataViewProps> = ({
               </div>
               <button
                 type="button"
-                onClick={() => setEditingEntry(null)}
+                onClick={() => {
+                  onClearTransactionAuth?.();
+                  setEditingEntry(null);
+                }}
                 aria-label="Close edit transaction modal"
                 className="min-h-[40px] min-w-[40px] -mr-2 -mt-1 flex items-center justify-center rounded-full text-slate-500 hover:bg-slate-100"
               >
@@ -1346,7 +1372,10 @@ export const KhataView: React.FC<KhataViewProps> = ({
             <div className="grid grid-cols-2 gap-2.5 pt-1">
               <button
                 type="button"
-                onClick={() => setEditingEntry(null)}
+                onClick={() => {
+                  onClearTransactionAuth?.();
+                  setEditingEntry(null);
+                }}
                 className="min-h-[44px] px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 text-sm font-semibold rounded-xl transition-colors"
               >
                 Cancel
@@ -1376,7 +1405,10 @@ export const KhataView: React.FC<KhataViewProps> = ({
           }) and automatically recalculate their balance.`}
           confirmLabel="Delete Transaction"
           requireAck={false}
-          onCancel={() => setPendingWarning(null)}
+          onCancel={() => {
+            onClearTransactionAuth?.();
+            setPendingWarning(null);
+          }}
           onConfirm={() => {
             const custId = pendingWarning.customer.id;
             const txId = pendingWarning.entry.id;
@@ -1437,7 +1469,10 @@ export const KhataView: React.FC<KhataViewProps> = ({
               : null
           }
           products={products}
-          onClose={() => setEditingInvoiceEntry(null)}
+          onClose={() => {
+            onClearTransactionAuth?.();
+            setEditingInvoiceEntry(null);
+          }}
           onSave={onUpdateUdharInvoice}
           onNotify={onNotify}
         />

@@ -49,19 +49,32 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
     }
   }, [shopName, bill, customer, renderNonce]);
 
+  const isPaymentReceipt = bill.receiptKind === 'payment';
+
   const waLines = [
     `*${displayShop}*`,
-    `Bill #${bill.id} (${bill.paymentMode})`,
-    `Date: ${formatDate(bill.date)}`,
+    isPaymentReceipt
+      ? `Payment Receipt #${bill.id}`
+      : `Bill #${bill.id} (${bill.paymentMode})`,
+    `Date: ${formatDate(bill.date) || bill.date.slice(0, 16)}`,
     `Customer: ${bill.customerName}`,
     `----------------`,
     ...bill.items.map((i) => `${i.name} (${i.qtyLabel}) - Rs. ${i.total}`),
+    bill.note &&
+    !(bill.items.length === 1 && bill.items[0].name.trim().toLowerCase() === bill.note.trim().toLowerCase())
+      ? `Note: ${bill.note}`
+      : '',
     `----------------`,
-    `*Total Bill: Rs. ${bill.total}*`,
-    typeof bill.paidAmount === 'number' && bill.paymentMode === 'Udhar' && bill.paidAmount > 0
+    isPaymentReceipt
+      ? `*Amount Paid: Rs. ${bill.total}*`
+      : `*Total Bill: Rs. ${bill.total}*`,
+    !isPaymentReceipt &&
+    typeof bill.paidAmount === 'number' &&
+    bill.paymentMode === 'Udhar' &&
+    bill.paidAmount > 0
       ? `Cash Paid: Rs. ${bill.paidAmount} · Remaining Udhar: Rs. ${Math.max(0, bill.total - bill.paidAmount)}`
       : '',
-    customerAcc ? `Updated Khata Balance: ${formatShareBalanceText(customerAcc.netBalance)}` : '',
+    customerAcc ? `Current Khata Balance: ${formatShareBalanceText(customerAcc.netBalance)}` : '',
     `Thank you for shopping!`,
   ]
     .filter(Boolean)
@@ -157,10 +170,12 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
         <div className="flex items-center justify-between mb-3 no-print">
           <div>
             <h3 id="receipt-modal-title" className="text-lg font-bold text-slate-900">
-              Digital Receipt
+              {isPaymentReceipt ? 'Payment Receipt' : 'Digital Receipt'}
             </h3>
             <p className="text-xs text-slate-500">
-              Bill #{bill.id} · {bill.paymentMode}
+              {isPaymentReceipt
+                ? `Receipt #${bill.id} · ${formatDate(bill.date) || bill.date.slice(0, 16)}`
+                : `Bill #${bill.id} · ${bill.paymentMode}`}
             </p>
           </div>
           <button
