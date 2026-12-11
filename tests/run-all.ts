@@ -2781,6 +2781,52 @@ async function runTests(): Promise<void> {
       assert.equal(records.cashOnlineCollected, 200 + 450);
     });
 
+    await test('SplashLogo renders exact Arabic Durood with complete diacritics in upper empty area without altering logo, title, background, or duration', async () => {
+      const splashSrc = fs.readFileSync(
+        path.resolve(process.cwd(), 'src/components/SplashLogo.tsx'),
+        'utf8'
+      );
+      const cssSrc = fs.readFileSync(
+        path.resolve(process.cwd(), 'src/index.css'),
+        'utf8'
+      );
+
+      const expectedDurood = 'صَلَّى اللَّهُ عَلَيْهِ وَآلِهِ وَسَلَّمَ';
+      assert.ok(
+        splashSrc.includes(`SPLASH_DUROOD_TEXT = '${expectedDurood}'`),
+        'Exact Durood text with all diacritical marks must be present'
+      );
+
+      // Verify all diacritical code points (Fatha/Zabar, Kasra/Zer, Damma/Pesh, Shadda, Sukun, Maddah) are intact
+      const cps = [...expectedDurood].map((c) => c.codePointAt(0));
+      assert.equal(cps.length, 41);
+      assert.ok(cps.includes(0x064e)); // Fatha / Zabar
+      assert.ok(cps.includes(0x0650)); // Kasra / Zer
+      assert.ok(cps.includes(0x064f)); // Damma / Pesh
+      assert.ok(cps.includes(0x0651)); // Shadda
+      assert.ok(cps.includes(0x0652)); // Sukun
+      assert.ok(cps.includes(0x0622)); // Alif Maddah
+
+      // Verify RTL rendering, non-wrapping single-line sizing, non-clipped diacritic vertical space, and upper placement
+      assert.ok(splashSrc.includes('dir="rtl"'));
+      assert.ok(splashSrc.includes('lang="ar"'));
+      assert.ok(splashSrc.includes('whitespace-nowrap'));
+      assert.ok(splashSrc.includes('overflow-visible'));
+      assert.ok(splashSrc.includes('leading-[2.1]'));
+      assert.ok(splashSrc.includes('bottom-[calc(50%+86px)]'));
+      assert.ok(splashSrc.includes('font-arabic-durood'));
+      assert.ok(cssSrc.includes('.font-arabic-durood'));
+      assert.ok(cssSrc.includes('letter-spacing: 0;'));
+      assert.ok(cssSrc.includes('"mark" 1, "mkmk" 1'));
+
+      // Verify existing splash screen background, logo, title, subtitle, and duration remain unchanged
+      assert.ok(splashSrc.includes('bg-emerald-700 flex flex-col items-center justify-center p-6'));
+      assert.ok(splashSrc.includes('prefersReducedMotion ? 450 : 1500'));
+      assert.ok(splashSrc.includes('w-24 h-24 rounded-3xl'));
+      assert.ok(splashSrc.includes('>KhataPOS</h1>'));
+      assert.ok(splashSrc.includes("Smart Shop Billing & Digital Khata"));
+    });
+
     console.log(`\nAll ${passed} KhataPOS automated tests passed!`);
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));

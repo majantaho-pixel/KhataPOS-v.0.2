@@ -6,6 +6,8 @@ interface SplashLogoProps {
   onFinish: () => void;
 }
 
+export const SPLASH_DUROOD_TEXT = 'صَلَّى اللَّهُ عَلَيْهِ وَآلِهِ وَسَلَّمَ';
+
 export const BrandMark: React.FC<{ className?: string }> = ({ className = 'w-8 h-8' }) => (
   <svg
     viewBox="0 0 64 64"
@@ -68,6 +70,16 @@ export const SplashLogo: React.FC<SplashLogoProps> = ({ shopName, onFinish }) =>
       role="status"
       aria-label="Opening KhataPOS"
     >
+      <div className="pointer-events-none absolute inset-x-0 top-0 bottom-[calc(50%+86px)] flex items-center justify-center px-3 pt-[max(env(safe-area-inset-top),0.75rem)] overflow-visible">
+        <p
+          dir="rtl"
+          lang="ar"
+          className="font-arabic-durood text-white/95 text-[clamp(1.0625rem,4.9vw,1.5rem)] font-medium leading-[2.1] py-2 text-center whitespace-nowrap tracking-normal drop-shadow-[0_1px_2px_rgba(0,0,0,0.18)] overflow-visible"
+        >
+          {SPLASH_DUROOD_TEXT}
+        </p>
+      </div>
+
       <motion.div
         initial={prefersReducedMotion ? { opacity: 1 } : { scale: 0.72, opacity: 0 }}
         animate={{ scale: 1, opacity: 1 }}
