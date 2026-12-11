@@ -32,7 +32,22 @@ jobs:
         run: |
           set +x
           if [ "$HAS_KS_B64" != "true" ] || [ "$HAS_KS_PW" != "true" ] || [ "$HAS_KEY_ALIAS" != "true" ] || [ "$HAS_KEY_PW" != "true" ]; then
-            echo "::error::Permanent Android release signing secrets are missing (KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD). Run the 'One-Time Permanent Signing Setup' workflow once or configure those 4 GitHub Secrets. Refusing to generate a temporary keystore or build with a debug key."
+            {
+              echo "### Permanent Android Signing Setup Required"
+              echo ""
+              echo "The APK release build stopped because permanent release signing secrets are not yet configured in GitHub Secrets:"
+              echo ""
+              echo "- \`KEYSTORE_BASE64\`: $([ "$HAS_KS_B64" = "true" ] && echo "Configured" || echo "MISSING")"
+              echo "- \`KEYSTORE_PASSWORD\`: $([ "$HAS_KS_PW" = "true" ] && echo "Configured" || echo "MISSING")"
+              echo "- \`KEY_ALIAS\`: $([ "$HAS_KEY_ALIAS" = "true" ] && echo "Configured" || echo "MISSING")"
+              echo "- \`KEY_PASSWORD\`: $([ "$HAS_KEY_PW" = "true" ] && echo "Configured" || echo "MISSING")"
+              echo ""
+              echo "**How to fix once (never needed again):**"
+              echo "1. Add a temporary fine-grained PAT with **Secrets: Read and write** as repository secret \`GH_SECRETS_ADMIN_TOKEN\` (or add the 4 secrets above directly in **Settings › Secrets and variables › Actions**)."
+              echo "2. Open **Actions › One-Time Permanent Signing Setup** and click **Run workflow**."
+              echo "3. Delete \`GH_SECRETS_ADMIN_TOKEN\` afterward — every future push will build and sign automatically."
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "::error::Permanent Android release signing secrets are missing (KEYSTORE_BASE64=$HAS_KS_B64, KEYSTORE_PASSWORD=$HAS_KS_PW, KEY_ALIAS=$HAS_KEY_ALIAS, KEY_PASSWORD=$HAS_KEY_PW). Run 'One-Time Permanent Signing Setup' once or add those 4 GitHub Secrets."
             exit 1
           fi
 
@@ -161,7 +176,7 @@ jobs:
           set -euo pipefail
           set +x
           chmod +x android/gradlew
-          printf '%s' "$KEYSTORE_BASE64" | tr -d '\r\n' | base64 -d > android/app/release.keystore
+          printf '%s' "$KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > android/app/release.keystore
           keytool -list -keystore android/app/release.keystore -storepass "$KEYSTORE_PASSWORD" -alias "$KEY_ALIAS" >/dev/null
           PUBLIC_SHA256="$(keytool -list -v -keystore android/app/release.keystore -storepass "$KEYSTORE_PASSWORD" -alias "$KEY_ALIAS" 2>/dev/null | grep -m1 'SHA256:' | sed 's/.*SHA256:[[:space:]]*//')"
           echo "Using permanent release signing identity (public SHA-256: $PUBLIC_SHA256)"
@@ -182,7 +197,12 @@ jobs:
             echo "::error::Signed release APK was not generated at $APK_OUT"
             exit 1
           fi
-          keytool -printcert -jarfile "$APK_OUT" | grep -E 'Owner:|SHA256:' | head -n 4
+          APKSIGNER="$(find "${ANDROID_HOME:-/usr/local/lib/android/sdk}/build-tools" -name apksigner 2>/dev/null | sort -V | tail -n 1 || true)"
+          if [ -n "$APKSIGNER" ]; then
+            "$APKSIGNER" verify --print-certs "$APK_OUT" | grep -E 'Signer #1|SHA-256 digest:' | head -n 4
+          else
+            keytool -printcert -jarfile "$APK_OUT" | grep -E 'Owner:|SHA256:' | head -n 4
+          fi
           cp "$APK_OUT" KhataPOS.apk
 
       - name: Clean up decoded keystore immediately

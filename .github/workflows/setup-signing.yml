@@ -73,7 +73,7 @@ jobs:
           fi
 
           STORE_PASS="$(openssl rand -hex 24)"
-          KEY_PASS="$(openssl rand -hex 24)"
+          KEY_PASS="$STORE_PASS"
           echo "::add-mask::$STORE_PASS"
           echo "::add-mask::$KEY_PASS"
 
