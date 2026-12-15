@@ -1,5 +1,5 @@
-import React, { useMemo, useState } from 'react';
-import { Receipt, Search, ArrowUpDown, Calendar } from 'lucide-react';
+import React, { useMemo, useRef, useState } from 'react';
+import { Receipt, Search, ArrowUpDown, Calendar, X } from 'lucide-react';
 import { Bill, Customer } from '../types';
 
 interface BusinessHistoryViewProps {
@@ -36,18 +36,18 @@ function getPaymentStatusBadge(bill: Bill): {
   ) {
     return {
       label: 'Partial',
-      cls: 'bg-amber-50 text-amber-800 border-amber-200',
+      cls: 'bg-amber-50 dark:bg-amber-500/15 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-500/35',
     };
   }
   if (bill.paymentMode === 'Udhar') {
     return {
       label: 'Udhar',
-      cls: 'bg-rose-50 text-rose-700 border-rose-200',
+      cls: 'bg-rose-50 dark:bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-500/35',
     };
   }
   return {
     label: 'Paid',
-    cls: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+    cls: 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/35',
   };
 }
 
@@ -63,6 +63,7 @@ export const BusinessHistoryView: React.FC<BusinessHistoryViewProps> = ({
   const [customTo, setCustomTo] = useState('');
   const [customerFilter, setCustomerFilter] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
 
   const filteredAndSortedBills = useMemo(() => {
     const now = new Date();
@@ -122,15 +123,15 @@ export const BusinessHistoryView: React.FC<BusinessHistoryViewProps> = ({
   }, [bills, datePreset, customFrom, customTo, customerFilter, searchQuery, sortOrder]);
 
   return (
-    <div className="space-y-4">
-      <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-3">
+    <div className={compact ? 'space-y-3' : 'space-y-4'}>
+      <div className={`bg-white dark:bg-[#131b24] border border-slate-200 dark:border-[#273545] rounded-2xl ${compact ? 'p-3 space-y-2.5' : 'p-4 space-y-3'}`}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h3 className="text-base font-bold text-slate-900">
+            <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
               All Business Bills ({filteredAndSortedBills.length}
               {filteredAndSortedBills.length !== bills.length ? ` of ${bills.length}` : ''})
             </h3>
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-slate-500 dark:text-slate-400">
               Tap any bill to inspect full itemized receipt and payment details
             </p>
           </div>
@@ -138,30 +139,45 @@ export const BusinessHistoryView: React.FC<BusinessHistoryViewProps> = ({
           <button
             type="button"
             onClick={() => setSortOrder((prev) => (prev === 'newest' ? 'oldest' : 'newest'))}
-            className="min-h-[38px] px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold rounded-xl inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
+            className="min-h-[38px] px-3 py-1.5 bg-slate-100 dark:bg-[#192330] hover:bg-slate-200 dark:hover:bg-[#212e3d] text-slate-800 dark:text-slate-200 text-xs font-semibold rounded-xl inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
           >
             <ArrowUpDown className="w-3.5 h-3.5" />
             <span>{sortOrder === 'newest' ? 'Newest First' : 'Oldest First'}</span>
           </button>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+        <div className={`grid grid-cols-1 sm:grid-cols-2 ${compact ? 'gap-2' : 'gap-2.5'}`}>
           <div className="relative">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Search className="w-4 h-4 text-slate-400 dark:text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
+              ref={searchInputRef}
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search bill # or customer..."
-              className="w-full min-h-[42px] pl-10 pr-3.5 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-600"
+              className="w-full min-h-[42px] pl-10 pr-10 py-2 text-xs sm:text-sm bg-slate-50 dark:bg-[#192330] text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-[#273545] rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-600"
             />
+            {searchQuery.length > 0 && (
+              <button
+                type="button"
+                aria-label="Clear search"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  setSearchQuery('');
+                  searchInputRef.current?.focus();
+                }}
+                className="absolute right-1.5 top-1/2 -translate-y-1/2 w-8 h-8 flex items-center justify-center rounded-lg text-slate-400 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-200/70 dark:hover:bg-[#243242] transition-colors"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
           </div>
 
           <select
             aria-label="Filter bills by customer"
             value={customerFilter}
             onChange={(e) => setCustomerFilter(e.target.value)}
-            className="w-full min-h-[42px] px-3 py-2 text-xs sm:text-sm font-medium bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-600"
+            className="w-full min-h-[42px] px-3 py-2 text-xs sm:text-sm font-medium bg-slate-50 dark:bg-[#192330] text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-[#273545] rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-600"
           >
             <option value="all">All Customers</option>
             <option value="walk-in">Walk-in Customers</option>
@@ -191,7 +207,7 @@ export const BusinessHistoryView: React.FC<BusinessHistoryViewProps> = ({
               className={`min-h-[36px] px-3 py-1 rounded-xl text-xs font-semibold border transition-colors whitespace-nowrap shrink-0 ${
                 datePreset === preset.id
                   ? 'bg-emerald-600 text-white border-emerald-600'
-                  : 'bg-white text-slate-600 border-slate-200 hover:text-slate-900'
+                  : 'bg-white dark:bg-[#192330] text-slate-600 dark:text-slate-300 border-slate-200 dark:border-[#273545] hover:text-slate-900 dark:hover:text-slate-100'
               }`}
             >
               {preset.label}
@@ -200,34 +216,34 @@ export const BusinessHistoryView: React.FC<BusinessHistoryViewProps> = ({
         </div>
 
         {datePreset === 'custom' && (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 p-3 bg-slate-50 border border-slate-200 rounded-xl">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 p-3 bg-slate-50 dark:bg-[#192330] border border-slate-200 dark:border-[#273545] rounded-xl">
             <div>
-              <label htmlFor="hist-date-from" className="block text-[11px] font-semibold text-slate-600 mb-1">
+              <label htmlFor="hist-date-from" className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
                 From Date
               </label>
               <div className="relative">
-                <Calendar className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <Calendar className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   id="hist-date-from"
                   type="date"
                   value={customFrom}
                   onChange={(e) => setCustomFrom(e.target.value)}
-                  className="w-full min-h-[38px] pl-9 pr-3 py-1.5 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                  className="w-full min-h-[38px] pl-9 pr-3 py-1.5 text-xs bg-white dark:bg-[#131b24] text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-[#273545] rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600"
                 />
               </div>
             </div>
             <div>
-              <label htmlFor="hist-date-to" className="block text-[11px] font-semibold text-slate-600 mb-1">
+              <label htmlFor="hist-date-to" className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
                 To Date
               </label>
               <div className="relative">
-                <Calendar className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <Calendar className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   id="hist-date-to"
                   type="date"
                   value={customTo}
                   onChange={(e) => setCustomTo(e.target.value)}
-                  className="w-full min-h-[38px] pl-9 pr-3 py-1.5 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                  className="w-full min-h-[38px] pl-9 pr-3 py-1.5 text-xs bg-white dark:bg-[#131b24] text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-[#273545] rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600"
                 />
               </div>
             </div>
@@ -236,42 +252,45 @@ export const BusinessHistoryView: React.FC<BusinessHistoryViewProps> = ({
       </div>
 
       {filteredAndSortedBills.length === 0 ? (
-        <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center text-sm text-slate-500">
+        <div className="bg-white dark:bg-[#131b24] border border-slate-200 dark:border-[#273545] rounded-2xl p-8 text-center text-sm text-slate-500 dark:text-slate-400">
           {bills.length === 0
             ? 'No bills recorded yet. Complete a sale in Billing to see history here.'
             : 'No bills match the selected date or customer filter.'}
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+        <div className={`grid grid-cols-1 md:grid-cols-2 ${compact ? 'gap-2' : 'gap-3'}`}>
           {filteredAndSortedBills.map((b, idx) => {
             const status = getPaymentStatusBadge(b);
             return (
               <button
                 key={`${b.id}-${b.date}-${idx}`}
                 type="button"
-                onClick={() => onOpenReceipt(b)}
-                className={`w-full text-left bg-white border border-slate-200 hover:border-emerald-300 rounded-2xl flex items-center justify-between gap-3 transition-all active:scale-[0.99] ${
-                  compact ? 'p-3' : 'p-4'
+                onClick={() => {
+                  if (searchQuery) setSearchQuery('');
+                  onOpenReceipt(b);
+                }}
+                className={`w-full text-left bg-white dark:bg-[#131b24] border border-slate-200 dark:border-[#273545] hover:border-emerald-300 dark:hover:border-emerald-500/60 rounded-2xl flex items-center justify-between gap-3 transition-all active:scale-[0.99] ${
+                  compact ? 'px-3 py-2.5' : 'p-4'
                 }`}
               >
                 <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-10 h-10 rounded-xl bg-slate-100 text-slate-600 flex items-center justify-center shrink-0">
+                  <div className={`${compact ? 'w-8 h-8' : 'w-10 h-10'} rounded-xl bg-slate-100 dark:bg-[#192330] text-slate-600 dark:text-slate-300 flex items-center justify-center shrink-0`}>
                     <Receipt className="w-4 h-4" />
                   </div>
                   <div className="min-w-0">
-                    <div className="font-bold text-slate-900 truncate text-sm">
+                    <div className="font-bold text-slate-900 dark:text-slate-100 truncate text-sm">
                       {b.id} <span aria-hidden="true">·</span> {b.customerName}
                     </div>
-                    <div className="text-[11px] text-slate-500 tabular-nums mt-0.5 truncate">
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums mt-0.5 truncate">
                       {formatExactDateTime(b.date)}
                     </div>
-                    <div className="text-[11px] text-slate-400 mt-0.5 tabular-nums">
+                    <div className="text-[11px] text-slate-400 dark:text-slate-500 mt-0.5 tabular-nums">
                       {b.items.length} {b.items.length === 1 ? 'item' : 'items'} · Mode: {b.paymentMode}
                     </div>
                   </div>
                 </div>
                 <div className="text-right shrink-0 flex flex-col items-end gap-1">
-                  <div className="font-extrabold text-slate-900 tabular-nums text-sm sm:text-base">
+                  <div className="font-extrabold text-slate-900 dark:text-slate-100 tabular-nums text-sm sm:text-base">
                     Rs. {b.total.toLocaleString()}
                   </div>
                   <span

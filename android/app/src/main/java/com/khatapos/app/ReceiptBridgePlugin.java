@@ -40,6 +40,7 @@ import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -1132,5 +1133,255 @@ public class ReceiptBridgePlugin extends Plugin {
         } catch (IOException | SecurityException ex) {
             call.reject("Failed to write backup file: " + ex.getMessage());
         }
+    }
+
+    private static String pickUniqueLocalFileName(File dir, String requestedName) {
+        String safe = sanitizeFileName(requestedName, "KhataPOS_AutoBackup.json");
+        if (!safe.toLowerCase(Locale.US).endsWith(".json")) {
+            safe = safe + ".json";
+        }
+        File direct = new File(dir, safe);
+        if (!direct.exists()) {
+            return safe;
+        }
+        String stem = safe.substring(0, safe.length() - 5);
+        for (int n = 2; n < 1000; n++) {
+            String candidate = stem + "_" + String.format(Locale.US, "%02d", n) + ".json";
+            if (!new File(dir, candidate).exists()) {
+                return candidate;
+            }
+        }
+        return stem + "_" + System.currentTimeMillis() + ".json";
+    }
+
+    @PluginMethod
+    public void saveAutoBackup(PluginCall call) {
+        final String rawFileName = call.getString("fileName", "KhataPOS_AutoBackup.json");
+        final String jsonContent = call.getString("jsonContent");
+        if (jsonContent == null || jsonContent.trim().isEmpty()) {
+            JSObject fail = new JSObject();
+            fail.put("saved", false);
+            fail.put("error", "Backup payload is empty.");
+            call.resolve(fail);
+            return;
+        }
+
+        final byte[] payloadBytes = jsonContent.getBytes(StandardCharsets.UTF_8);
+        if (payloadBytes.length == 0 || payloadBytes.length > MAX_BACKUP_BYTES) {
+            JSObject fail = new JSObject();
+            fail.put("saved", false);
+            fail.put("error", "Backup size is invalid or exceeds storage safety limits.");
+            call.resolve(fail);
+            return;
+        }
+
+        SharedPreferences prefs = getBackupPrefs();
+        final String uriStr = prefs.getString(PREF_BACKUP_FOLDER_URI, null);
+        final String savedLabel = prefs.getString(PREF_BACKUP_FOLDER_LABEL, "");
+
+        new Thread(() -> {
+            File stagingTmp = null;
+            try {
+                // Stage & verify payload bytes via temp cache file first so partial writes never corrupt destinations
+                stagingTmp = File.createTempFile(".khatapos_autobk_", ".tmp", getContext().getCacheDir());
+                try (FileOutputStream stageOut = new FileOutputStream(stagingTmp)) {
+                    stageOut.write(payloadBytes);
+                    stageOut.flush();
+                    stageOut.getFD().sync();
+                }
+                if (stagingTmp.length() != payloadBytes.length) {
+                    throw new IOException("Staged backup byte verification failed.");
+                }
+
+                // 1. Prefer user's persistent SAF backup folder if configured & accessible
+                if (uriStr != null && !uriStr.trim().isEmpty()) {
+                    Uri treeUri = Uri.parse(uriStr);
+                    FolderVerificationResult check = verifyTreeUriAccessible(treeUri);
+                    if (check.accessible) {
+                        ContentResolver resolver = getContext().getContentResolver();
+                        Uri createdUri = null;
+                        try {
+                            String uniqueName = pickNonOverwritingFileName(treeUri, rawFileName);
+                            Uri parentDocUri = DocumentsContract.buildDocumentUriUsingTree(
+                                treeUri,
+                                DocumentsContract.getTreeDocumentId(treeUri)
+                            );
+                            createdUri = DocumentsContract.createDocument(
+                                resolver,
+                                parentDocUri,
+                                "application/json",
+                                uniqueName
+                            );
+                            if (createdUri != null) {
+                                try (OutputStream out = resolver.openOutputStream(createdUri, "w")) {
+                                    if (out == null) {
+                                        throw new IOException("Output stream unavailable for SAF backup");
+                                    }
+                                    out.write(payloadBytes);
+                                    out.flush();
+                                }
+
+                                long verifiedBytes = 0L;
+                                int firstNonSpaceByte = -1;
+                                byte[] buffer = new byte[8192];
+                                try (InputStream in = resolver.openInputStream(createdUri)) {
+                                    if (in == null) {
+                                        throw new IOException("Unable to verify SAF auto-backup file");
+                                    }
+                                    int read;
+                                    while ((read = in.read(buffer)) != -1) {
+                                        verifiedBytes += read;
+                                        if (firstNonSpaceByte == -1) {
+                                            for (int i = 0; i < read; i++) {
+                                                byte b = buffer[i];
+                                                if (b != ' ' && b != '\n' && b != '\r' && b != '\t') {
+                                                    firstNonSpaceByte = b & 0xFF;
+                                                    break;
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                if (verifiedBytes != payloadBytes.length || verifiedBytes <= 0 || firstNonSpaceByte != '{') {
+                                    throw new IOException("SAF auto-backup verification failed.");
+                                }
+
+                                String actualName = uniqueName;
+                                long modTime = System.currentTimeMillis();
+                                try (Cursor meta = resolver.query(
+                                    createdUri,
+                                    new String[] {
+                                        OpenableColumns.DISPLAY_NAME,
+                                        DocumentsContract.Document.COLUMN_LAST_MODIFIED
+                                    },
+                                    null,
+                                    null,
+                                    null
+                                )) {
+                                    if (meta != null && meta.moveToFirst()) {
+                                        int nIdx = meta.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+                                        if (nIdx >= 0 && !meta.isNull(nIdx)) {
+                                            String reported = meta.getString(nIdx);
+                                            if (reported != null && !reported.trim().isEmpty()) {
+                                                actualName = reported.trim();
+                                            }
+                                        }
+                                        int mIdx = meta.getColumnIndex(DocumentsContract.Document.COLUMN_LAST_MODIFIED);
+                                        if (mIdx >= 0 && !meta.isNull(mIdx)) {
+                                            long mVal = meta.getLong(mIdx);
+                                            if (mVal > 0L) modTime = mVal;
+                                        }
+                                    }
+                                } catch (Exception ignored) {
+                                    // Best-effort metadata query
+                                }
+
+                                String folderLabel = (check.folderLabel != null && !check.folderLabel.isEmpty())
+                                    ? check.folderLabel
+                                    : savedLabel;
+
+                                JSObject ret = new JSObject();
+                                ret.put("saved", true);
+                                ret.put("location", "android_saf");
+                                ret.put("fileName", actualName);
+                                ret.put("documentUri", createdUri.toString());
+                                ret.put("sizeBytes", verifiedBytes);
+                                ret.put("lastModified", modTime);
+                                ret.put("folderUri", treeUri.toString());
+                                ret.put("folderLabel", folderLabel != null ? folderLabel : "Selected Backup Folder");
+                                call.resolve(ret);
+                                return;
+                            }
+                        } catch (Exception safEx) {
+                            if (createdUri != null) {
+                                try {
+                                    DocumentsContract.deleteDocument(resolver, createdUri);
+                                } catch (Exception ignored) {
+                                    // Clean up failed partial SAF document
+                                }
+                            }
+                            // Fall through to app-private atomic backup storage
+                        }
+                    }
+                }
+
+                // 2. Fallback: Atomic temp-write + fsync + rename inside app-private backup directory
+                File backupDir = new File(getContext().getFilesDir(), "khatapos_backups");
+                if (!backupDir.exists() && !backupDir.mkdirs()) {
+                    throw new IOException("Unable to create app-private backup directory.");
+                }
+
+                String uniqueName = pickUniqueLocalFileName(backupDir, rawFileName);
+                String canonicalDir = backupDir.getCanonicalPath();
+                File targetFile = new File(backupDir, uniqueName);
+                File tmpFile = new File(backupDir, "." + uniqueName + ".tmp");
+                if (
+                    !targetFile.getCanonicalPath().startsWith(canonicalDir + File.separator) ||
+                    !tmpFile.getCanonicalPath().startsWith(canonicalDir + File.separator)
+                ) {
+                    throw new IOException("Invalid backup path.");
+                }
+
+                try {
+                    try (FileOutputStream fos = new FileOutputStream(tmpFile)) {
+                        fos.write(payloadBytes);
+                        fos.flush();
+                        fos.getFD().sync();
+                    }
+
+                    long verifiedBytes = 0L;
+                    int firstNonSpaceByte = -1;
+                    byte[] buf = new byte[8192];
+                    try (FileInputStream fis = new FileInputStream(tmpFile)) {
+                        int read;
+                        while ((read = fis.read(buf)) != -1) {
+                            verifiedBytes += read;
+                            if (firstNonSpaceByte == -1) {
+                                for (int i = 0; i < read; i++) {
+                                    byte b = buf[i];
+                                    if (b != ' ' && b != '\n' && b != '\r' && b != '\t') {
+                                        firstNonSpaceByte = b & 0xFF;
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (verifiedBytes != payloadBytes.length || verifiedBytes <= 0 || firstNonSpaceByte != '{') {
+                        throw new IOException("App-storage auto-backup verification failed.");
+                    }
+
+                    if (!tmpFile.renameTo(targetFile)) {
+                        throw new IOException("Atomic backup rename failed.");
+                    }
+
+                    JSObject ret = new JSObject();
+                    ret.put("saved", true);
+                    ret.put("location", "app_storage");
+                    ret.put("fileName", targetFile.getName());
+                    ret.put("documentUri", targetFile.getAbsolutePath());
+                    ret.put("sizeBytes", targetFile.length());
+                    ret.put("lastModified", targetFile.lastModified());
+                    ret.put("folderLabel", "App Private Backups");
+                    call.resolve(ret);
+                } finally {
+                    if (tmpFile.exists()) {
+                        // Clean up stale temp file if rename did not consume it
+                        tmpFile.delete();
+                    }
+                }
+            } catch (Exception ex) {
+                JSObject fail = new JSObject();
+                fail.put("saved", false);
+                fail.put("error", ex.getMessage() != null ? ex.getMessage() : "Auto-backup write failed.");
+                call.resolve(fail);
+            } finally {
+                if (stagingTmp != null && stagingTmp.exists()) {
+                    stagingTmp.delete();
+                }
+            }
+        }).start();
     }
 }

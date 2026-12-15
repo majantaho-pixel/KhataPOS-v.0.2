@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 @layer base {
   html,
@@ -7,6 +8,31 @@
     background-color: #f4f5f7;
     color: #0f172a;
     -webkit-tap-highlight-color: transparent;
+  }
+
+  html.dark,
+  html.dark body {
+    background-color: #0b1117;
+    color: #f1f5f9;
+    color-scheme: dark;
+  }
+
+  html.dark input:not([type='checkbox']):not([type='radio']),
+  html.dark textarea,
+  html.dark select {
+    background-color: #192330;
+    color: #f1f5f9;
+    border-color: #2c3b4e;
+  }
+
+  html.dark input::placeholder,
+  html.dark textarea::placeholder {
+    color: #64748b;
+  }
+
+  html.dark select option {
+    background-color: #131b24;
+    color: #f1f5f9;
   }
 }
 

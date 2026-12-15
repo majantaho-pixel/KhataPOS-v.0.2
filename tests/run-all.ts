@@ -77,6 +77,8 @@ import {
   formatBackupFileSize,
   formatBackupTimestampFilename,
   parseAndVerifyBackupPayload,
+  resetAutoBackupLaunchGuardForTests,
+  runOncePerLaunchAutoBackup,
   sortBackupFilesNewestFirst,
 } from '../src/utils/backupStorage.ts';
 import {
@@ -89,6 +91,15 @@ import {
   startNewProfitPeriod,
 } from '../src/utils/profitAndLots.ts';
 import { isTxActionProofValid, resolveProtectedTabAccess } from '../src/utils/security.ts';
+import {
+  applyThemeToDocument,
+  normalizeAppTheme,
+  readStoredThemePreference,
+  resolveEffectiveTheme,
+  saveStoredThemePreference,
+  subscribeToSystemThemeChange,
+  THEME_PREFERENCE_STORAGE_KEY,
+} from '../src/utils/themeManager.ts';
 import type { Bill, Customer, Product, StockLot } from '../src/types.ts';
 
 // Tiny valid 1x1 JPEG base64 sample for fast attachment sync/binary/object-storage tests
@@ -2825,6 +2836,454 @@ async function runTests(): Promise<void> {
       assert.ok(splashSrc.includes('w-24 h-24 rounded-3xl'));
       assert.ok(splashSrc.includes('>KhataPOS</h1>'));
       assert.ok(splashSrc.includes("Smart Shop Billing & Digital Khata"));
+    });
+
+    await test('Theme Manager resolves Light, Dark, and Default (System) dynamically, persists preferences, and updates DOM cleanly', async () => {
+      assert.equal(normalizeAppTheme('light'), 'light');
+      assert.equal(normalizeAppTheme('dark'), 'dark');
+      assert.equal(normalizeAppTheme('system'), 'system');
+      assert.equal(normalizeAppTheme('invalid-theme'), 'system');
+      assert.equal(normalizeAppTheme(undefined), 'system');
+
+      assert.equal(resolveEffectiveTheme('light', true), 'light');
+      assert.equal(resolveEffectiveTheme('light', false), 'light');
+      assert.equal(resolveEffectiveTheme('dark', true), 'dark');
+      assert.equal(resolveEffectiveTheme('dark', false), 'dark');
+      assert.equal(resolveEffectiveTheme('system', false), 'light');
+      assert.equal(resolveEffectiveTheme('system', true), 'dark');
+
+      const empty = createEmptyStoreState();
+      assert.equal(empty.theme, 'system');
+      assert.equal(empty.appearanceDensity, 'comfortable');
+
+      const normalizedDarkCompact = normalizeKiranaState({
+        ...empty,
+        theme: 'dark',
+        appearanceDensity: 'compact',
+        shopName: 'Al-Madina General Store',
+      });
+      assert.equal(normalizedDarkCompact.theme, 'dark');
+      assert.equal(normalizedDarkCompact.appearanceDensity, 'compact');
+      assert.equal(normalizedDarkCompact.shopName, 'Al-Madina General Store');
+
+      const normalizedFallback = normalizeKiranaState({
+        ...empty,
+        theme: 'sepia' as unknown as 'system',
+        appearanceDensity: 'ultra' as unknown as 'compact',
+      });
+      assert.equal(normalizedFallback.theme, 'system');
+      assert.equal(normalizedFallback.appearanceDensity, 'comfortable');
+
+      // Simulated browser localStorage + document + matchMedia environment for DOM/listener checks
+      const g = globalThis as Record<string, unknown>;
+      const prevWindow = g.window;
+      const prevDocument = g.document;
+      const prevLocalStorage = g.localStorage;
+
+      const storeMap = new Map<string, string>();
+      const classSet = new Set<string>();
+      const dataset: Record<string, string> = {};
+      const style: Record<string, string> = {};
+      let themeMetaContent = '#059669';
+      let currentSystemDark = false;
+      const listeners = new Set<(e: MediaQueryListEvent) => void>();
+
+      g.localStorage = {
+        getItem: (k: string) => storeMap.get(k) ?? null,
+        setItem: (k: string, v: string) => {
+          storeMap.set(k, v);
+        },
+        removeItem: (k: string) => {
+          storeMap.delete(k);
+        },
+      };
+      g.document = {
+        documentElement: {
+          classList: {
+            toggle: (cls: string, force?: boolean) => {
+              const next = typeof force === 'boolean' ? force : !classSet.has(cls);
+              if (next) classSet.add(cls);
+              else classSet.delete(cls);
+              return next;
+            },
+          },
+          dataset,
+          style,
+        },
+        querySelector: (selector: string) =>
+          selector === 'meta[name="theme-color"]'
+            ? {
+                setAttribute: (attr: string, val: string) => {
+                  if (attr === 'content') themeMetaContent = val;
+                },
+              }
+            : null,
+      };
+      g.window = {
+        matchMedia: () => ({
+          get matches() {
+            return currentSystemDark;
+          },
+          addEventListener: (_type: string, cb: (e: MediaQueryListEvent) => void) => {
+            listeners.add(cb);
+          },
+          removeEventListener: (_type: string, cb: (e: MediaQueryListEvent) => void) => {
+            listeners.delete(cb);
+          },
+        }),
+      };
+
+      try {
+        // Default stored value before saving
+        assert.equal(readStoredThemePreference(), 'system');
+
+        saveStoredThemePreference('dark');
+        assert.equal(storeMap.get(THEME_PREFERENCE_STORAGE_KEY), 'dark');
+        assert.equal(readStoredThemePreference(), 'dark');
+
+        assert.equal(applyThemeToDocument('dark'), 'dark');
+        assert.equal(classSet.has('dark'), true);
+        assert.equal(dataset.theme, 'dark');
+        assert.equal(dataset.themePreference, 'dark');
+        assert.equal(style.colorScheme, 'dark');
+        assert.equal(themeMetaContent, '#0b1117');
+
+        assert.equal(applyThemeToDocument('light'), 'light');
+        assert.equal(classSet.has('dark'), false);
+        assert.equal(dataset.theme, 'light');
+        assert.equal(themeMetaContent, '#059669');
+
+        // System mode tracks live OS switches
+        let observedSystemDark: boolean | null = null;
+        const unsub = subscribeToSystemThemeChange((prefersDark) => {
+          observedSystemDark = prefersDark;
+          applyThemeToDocument('system', prefersDark);
+        });
+
+        currentSystemDark = true;
+        for (const cb of listeners) {
+          cb({ matches: true } as MediaQueryListEvent);
+        }
+        assert.equal(observedSystemDark, true);
+        assert.equal(classSet.has('dark'), true);
+        assert.equal(dataset.themePreference, 'system');
+
+        currentSystemDark = false;
+        for (const cb of listeners) {
+          cb({ matches: false } as MediaQueryListEvent);
+        }
+        assert.equal(observedSystemDark, false);
+        assert.equal(classSet.has('dark'), false);
+
+        unsub();
+        assert.equal(listeners.size, 0);
+      } finally {
+        if (prevWindow === undefined) delete g.window;
+        else g.window = prevWindow;
+        if (prevDocument === undefined) delete g.document;
+        else g.document = prevDocument;
+        if (prevLocalStorage === undefined) delete g.localStorage;
+        else g.localStorage = prevLocalStorage;
+      }
+    });
+
+    await test('Display Density, Theme Settings (replacing Install App button), and Dark Mode classes are wired consistently across all views & modals', async () => {
+      const readSrc = (rel: string) => fs.readFileSync(path.resolve(process.cwd(), rel), 'utf8');
+
+      const cssSrc = readSrc('src/index.css');
+      assert.ok(cssSrc.includes('@custom-variant dark (&:where(.dark, .dark *));'));
+      assert.ok(cssSrc.includes('html.dark'));
+
+      const settingsSrc = readSrc('src/components/SettingsView.tsx');
+      // Install App button completely removed from SettingsView
+      assert.equal(settingsSrc.includes('PWAInstallButton'), false);
+      assert.equal(settingsSrc.includes('<PWAInstallButton'), false);
+      // Shop name settings + Preview Launch Logo preserved alongside new Theme buttons
+      assert.ok(settingsSrc.includes('Store Name &amp; Theme'));
+      assert.ok(settingsSrc.includes('Preview Launch Logo'));
+      assert.ok(settingsSrc.includes('Save Shop Name'));
+      assert.ok(settingsSrc.includes("id: 'light'") && settingsSrc.includes("label: 'Light'"));
+      assert.ok(settingsSrc.includes("id: 'dark'") && settingsSrc.includes("label: 'Dark'"));
+      assert.ok(settingsSrc.includes("id: 'system'") && settingsSrc.includes("label: 'Default (System)'"));
+      assert.ok(settingsSrc.includes('Comfortable (Standard)'));
+      assert.ok(settingsSrc.includes('Compact Lists'));
+      assert.ok(settingsSrc.includes('<ProfitAnalysisView'));
+      assert.ok(settingsSrc.includes('<BusinessHistoryView'));
+      assert.ok(settingsSrc.includes('compact={isCompact}'));
+      assert.ok(settingsSrc.includes('<SecuritySettingsView'));
+
+      const appSrc = readSrc('src/App.tsx');
+      assert.ok(appSrc.includes('subscribeToSystemThemeChange'));
+      assert.ok(appSrc.includes('applyThemeToDocument'));
+      assert.ok(appSrc.includes('dataset.density'));
+      assert.ok(appSrc.includes('compact={isCompact}'));
+
+      // Density & dark mode across primary views + all modals
+      const densityComponents = [
+        'src/components/CartPanel.tsx',
+        'src/components/KhataView.tsx',
+        'src/components/StockView.tsx',
+        'src/components/RecordsView.tsx',
+        'src/components/BusinessHistoryView.tsx',
+        'src/components/ProfitAnalysisView.tsx',
+        'src/components/SecuritySettingsView.tsx',
+      ];
+      for (const file of densityComponents) {
+        const src = readSrc(file);
+        assert.ok(src.includes('compact'), `${file} must support compact Display Density`);
+        assert.ok(src.includes('dark:'), `${file} must include dark mode styling`);
+      }
+
+      const modalComponents = [
+        'src/components/LooseCalculatorModal.tsx',
+        'src/components/AddCustomerModal.tsx',
+        'src/components/ReceiptModal.tsx',
+        'src/components/RateListModal.tsx',
+        'src/components/AttachmentPreviewModal.tsx',
+        'src/components/PopupCalculatorModal.tsx',
+        'src/components/AuthGateModal.tsx',
+        'src/components/DeleteWarningModal.tsx',
+        'src/components/ManualUdharModal.tsx',
+        'src/components/EditInvoiceModal.tsx',
+        'src/components/AppUpdateModal.tsx',
+        'src/components/AccountAuthModal.tsx',
+      ];
+      for (const file of modalComponents) {
+        const src = readSrc(file);
+        assert.ok(src.includes('dark:'), `${file} must include dark mode styling`);
+      }
+
+      // Splash screen green background must stay unchanged across Light/Dark themes
+      const splashSrc = readSrc('src/components/SplashLogo.tsx');
+      assert.equal(splashSrc.includes('dark:'), false);
+      assert.ok(splashSrc.includes('bg-emerald-700'));
+    });
+
+    await test('Auto Update never triggers when installed and latest version+build match (even with mismatched hashes or newer timestamps)', async () => {
+      const apkAsset = {
+        id: 9901,
+        name: 'KhataPOS.apk',
+        browser_download_url:
+          'https://github.com/majantaho-pixel/KhataPOS/releases/download/latest-apk/KhataPOS.apk',
+        size: 5_242_880,
+        updated_at: '2026-12-14T20:00:00Z',
+      };
+      const installedV11 = {
+        isNativeAndroid: true,
+        nativePluginAvailable: true,
+        otaSupported: true,
+        packageName: 'com.khatapos.app',
+        versionName: '1.0.11',
+        versionCode: 11,
+        lastUpdateTime: Date.parse('2026-12-14T10:00:00Z'),
+        canRequestPackageInstalls: true,
+        installedAssetId: null,
+        nativeCompatHash: '1'.repeat(64),
+        activeOtaBundleHash: 'a'.repeat(64),
+      };
+      const manifestV11 = {
+        schemaVersion: 1,
+        versionName: '1.0.11',
+        buildNumber: 11,
+        minNativeVersionCode: 1,
+        nativeCompatHash: '2'.repeat(64),
+        bundleHash: 'b'.repeat(64),
+        publishedAt: '2026-12-14T20:00:00Z',
+        totalBytes: 5_242_880,
+        rawBaseUrl: 'https://raw.githubusercontent.com/majantaho-pixel/KhataPOS/ota-live',
+        files: [{ path: 'index.html', sha256: 'c'.repeat(64), size: 1024 }],
+      };
+
+      // 1. Exact version + build match (1.0.11 Build 11 == 1.0.11 Build 11): MUST NOT trigger update even with mismatched hashes
+      const identicalOtaCheck = evaluateUpdateStatus({
+        repo: 'majantaho-pixel/KhataPOS',
+        installed: installedV11,
+        release: {
+          tag_name: 'latest-apk',
+          name: 'KhataPOS Android APK v1.0.11',
+          body: 'Build `11`',
+          assets: [apkAsset],
+        },
+        otaManifest: manifestV11,
+      });
+      assert.equal(identicalOtaCheck.updateAvailable, false);
+      assert.equal(identicalOtaCheck.updateKind, 'none');
+      assert.equal(identicalOtaCheck.reason, 'App is already up to date.');
+
+      // 2. Fallback path without OTA manifest & without buildNumber in release: identical semver MUST NOT fall through to timestamp
+      const identicalLegacyCheck = evaluateUpdateStatus({
+        repo: 'majantaho-pixel/KhataPOS',
+        installed: {
+          ...installedV11,
+          otaSupported: false,
+          versionCode: 0,
+        },
+        release: {
+          tag_name: 'v1.0.11',
+          name: 'KhataPOS v1.0.11',
+          published_at: '2026-12-14T20:00:00Z',
+          assets: [apkAsset],
+        },
+      });
+      assert.equal(identicalLegacyCheck.updateAvailable, false);
+      assert.equal(identicalLegacyCheck.updateKind, 'none');
+
+      // 3. Genuinely newer release (v1.0.12 Build 12) STILL triggers update normally
+      const newerOtaCheck = evaluateUpdateStatus({
+        repo: 'majantaho-pixel/KhataPOS',
+        installed: installedV11,
+        release: {
+          tag_name: 'latest-apk',
+          name: 'KhataPOS Android APK v1.0.12',
+          body: 'Build `12`',
+          assets: [apkAsset],
+        },
+        otaManifest: {
+          ...manifestV11,
+          versionName: '1.0.12',
+          buildNumber: 12,
+          nativeCompatHash: installedV11.nativeCompatHash,
+        },
+      });
+      assert.equal(newerOtaCheck.updateAvailable, true);
+      assert.equal(newerOtaCheck.updateKind, 'ota_delta');
+
+      const newerNativeCheck = evaluateUpdateStatus({
+        repo: 'majantaho-pixel/KhataPOS',
+        installed: installedV11,
+        release: {
+          tag_name: 'latest-apk',
+          name: 'KhataPOS Android APK v1.0.12',
+          body: 'Build `12`',
+          assets: [apkAsset],
+        },
+        otaManifest: {
+          ...manifestV11,
+          versionName: '1.0.12',
+          buildNumber: 12,
+        },
+      });
+      assert.equal(newerNativeCheck.updateAvailable, true);
+      assert.equal(newerNativeCheck.updateKind, 'native_apk');
+
+      const modalSrc = fs.readFileSync(
+        path.resolve(process.cwd(), 'src/components/AppUpdateModal.tsx'),
+        'utf8'
+      );
+      assert.ok(modalSrc.includes("You&apos;re using the latest version."));
+      assert.ok(modalSrc.includes("!targetResult.updateAvailable || targetResult.updateKind === 'none'"));
+    });
+
+    await test('All four search bars provide a conditional clear (×) button with focus retention and auto-clear on result selection', async () => {
+      const readSrc = (rel: string) => fs.readFileSync(path.resolve(process.cwd(), rel), 'utf8');
+
+      // 1. Billing / POS search bar
+      const appSrc = readSrc('src/App.tsx');
+      assert.ok(appSrc.includes('posSearchInputRef'));
+      assert.ok(appSrc.includes('posSearch.length > 0'));
+      assert.ok(appSrc.includes('posSearchInputRef.current?.focus()'));
+      assert.ok(appSrc.includes("if (posSearch) setPosSearch('')"));
+
+      // 2. Khata search bar
+      const khataSrc = readSrc('src/components/KhataView.tsx');
+      assert.ok(khataSrc.includes('searchInputRef'));
+      assert.ok(khataSrc.includes('search.length > 0'));
+      assert.ok(khataSrc.includes('searchInputRef.current?.focus()'));
+      assert.ok(khataSrc.includes("if (search) setSearch('')"));
+
+      // 3. Stock search bar
+      const stockSrc = readSrc('src/components/StockView.tsx');
+      assert.ok(stockSrc.includes('searchInputRef'));
+      assert.ok(stockSrc.includes('search.length > 0'));
+      assert.ok(stockSrc.includes('searchInputRef.current?.focus()'));
+      assert.ok(stockSrc.includes("if (search) setSearch('')"));
+
+      // 4. Records & Business History search bar
+      const histSrc = readSrc('src/components/BusinessHistoryView.tsx');
+      assert.ok(histSrc.includes('searchInputRef'));
+      assert.ok(histSrc.includes('searchQuery.length > 0'));
+      assert.ok(histSrc.includes('searchInputRef.current?.focus()'));
+      assert.ok(histSrc.includes("if (searchQuery) setSearchQuery('')"));
+    });
+
+    await test('Automatic launch backup executes strictly once per launch, preserves existing backups, verifies SHA-256, and keeps manual backup/restore intact', async () => {
+      const sampleDate = new Date(2026, 11, 14, 21, 30, 5);
+      const autoFile1 = formatBackupTimestampFilename(sampleDate, 'auto_launch');
+      assert.equal(autoFile1, 'KhataPOS_AutoBackup_2026-12-14_21-30-05.json');
+      const autoFile2 = formatBackupTimestampFilename(
+        sampleDate,
+        'auto_launch',
+        new Set([autoFile1])
+      );
+      assert.equal(autoFile2, 'KhataPOS_AutoBackup_2026-12-14_21-30-05_02.json');
+      assert.equal(classifyBackupFilename(autoFile1), 'auto');
+
+      const baseState = createEmptyStoreState();
+      const storeState = {
+        ...baseState,
+        shopName: 'Madina Traders',
+        products: [
+          { id: 'p_auto', name: 'Basmati', type: 'loose' as const, price: 320, costPrice: 280, stock: 25, lowLimit: 5 },
+        ],
+      };
+      const { envelope, jsonContent } = await buildCompleteBackupEnvelope({
+        state: storeState,
+        attachments: [],
+        appVersion: '1.0.11',
+        kind: 'auto_launch',
+        now: sampleDate,
+      });
+      assert.equal(envelope.backupKind, 'auto_launch');
+      const parsed = await parseAndVerifyBackupPayload(jsonContent);
+      assert.equal(parsed.ok, true);
+      if (parsed.ok) {
+        assert.equal(parsed.backupKind, 'auto_launch');
+        assert.equal(parsed.state.products.length, 1);
+      }
+
+      // Launch singleton guard guarantees at most 1 backup per genuine app launch
+      resetAutoBackupLaunchGuardForTests();
+      let execCount = 0;
+      const runTask = async () => {
+        execCount += 1;
+        return { saved: true, location: 'indexeddb' as const, fileName: autoFile1 };
+      };
+      const [r1, r2, r3] = await Promise.all([
+        runOncePerLaunchAutoBackup(runTask),
+        runOncePerLaunchAutoBackup(runTask),
+        runOncePerLaunchAutoBackup(runTask),
+      ]);
+      assert.equal(execCount, 1);
+      assert.equal(r1?.saved, true);
+      assert.equal(r2?.fileName, autoFile1);
+      assert.equal(r3?.fileName, autoFile1);
+
+      // Next app launch executes cleanly again without overwriting
+      resetAutoBackupLaunchGuardForTests();
+      const rNext = await runOncePerLaunchAutoBackup(runTask);
+      assert.equal(execCount, 2);
+      assert.equal(rNext?.saved, true);
+
+      // Verify Android native atomic bridge, SettingsView UI preservation, and App launch wiring
+      const pluginSrc = fs.readFileSync(
+        path.resolve(process.cwd(), 'android/app/src/main/java/com/khatapos/app/ReceiptBridgePlugin.java'),
+        'utf8'
+      );
+      assert.ok(pluginSrc.includes('public void saveAutoBackup'));
+      assert.ok(pluginSrc.includes('.getFD().sync()'));
+      assert.ok(pluginSrc.includes('tmpFile.renameTo(targetFile)'));
+
+      const settingsSrc = fs.readFileSync(
+        path.resolve(process.cwd(), 'src/components/SettingsView.tsx'),
+        'utf8'
+      );
+      assert.ok(settingsSrc.includes('Backup Now'));
+      assert.ok(settingsSrc.includes('Import Backup File...'));
+      assert.ok(settingsSrc.includes('Auto Backup'));
+
+      const appSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/App.tsx'), 'utf8');
+      assert.ok(appSrc.includes('runOncePerLaunchAutoBackup'));
+      assert.ok(appSrc.includes("showToast('Auto-backup saved')"));
     });
 
     console.log(`\nAll ${passed} KhataPOS automated tests passed!`);

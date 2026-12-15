@@ -155,24 +155,24 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/50 backdrop-blur-xs print-modal-root"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/50 dark:bg-slate-950/75 backdrop-blur-xs print-modal-root"
       onClick={onClose}
       role="dialog"
       aria-modal="true"
       aria-labelledby="receipt-modal-title"
     >
       <div
-        className="w-full sm:max-w-md bg-white rounded-t-3xl sm:rounded-2xl p-4 sm:p-6 shadow-2xl max-h-[92dvh] overflow-y-auto print-only-receipt"
+        className="w-full sm:max-w-md bg-white dark:bg-[#131b24] dark:border dark:border-[#273545] rounded-t-3xl sm:rounded-2xl p-4 sm:p-6 shadow-2xl max-h-[92dvh] overflow-y-auto print-only-receipt"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="w-10 h-1.5 bg-slate-200 rounded-full mx-auto mb-3 sm:hidden no-print" />
+        <div className="w-10 h-1.5 bg-slate-200 dark:bg-[#2c3b4e] rounded-full mx-auto mb-3 sm:hidden no-print" />
 
         <div className="flex items-center justify-between mb-3 no-print">
           <div>
-            <h3 id="receipt-modal-title" className="text-lg font-bold text-slate-900">
+            <h3 id="receipt-modal-title" className="text-lg font-bold text-slate-900 dark:text-slate-100">
               {isPaymentReceipt ? 'Payment Receipt' : 'Digital Receipt'}
             </h3>
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-slate-500 dark:text-slate-400">
               {isPaymentReceipt
                 ? `Receipt #${bill.id} · ${formatDate(bill.date) || bill.date.slice(0, 16)}`
                 : `Bill #${bill.id} · ${bill.paymentMode}`}
@@ -182,14 +182,14 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Close receipt"
-            className="min-h-[44px] min-w-[44px] -mr-2 flex items-center justify-center rounded-full text-slate-500 hover:bg-slate-100 hover:text-slate-900 transition-colors"
+            className="min-h-[44px] min-w-[44px] -mr-2 flex items-center justify-center rounded-full text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-[#212e3d] hover:text-slate-900 dark:hover:text-slate-100 transition-colors"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
         {/* Unified Digital Receipt Image (identical visual drives Preview, WhatsApp Share, PDF & Print) */}
-        <div className="mb-4 rounded-xl overflow-hidden border border-slate-200 bg-slate-50 print-only-receipt">
+        <div className="mb-4 rounded-xl overflow-hidden border border-slate-200 dark:border-[#273545] bg-slate-50 dark:bg-[#0e151d] print-only-receipt">
           {artifact ? (
             <img
               src={artifact.dataUrl}
@@ -198,13 +198,13 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
             />
           ) : (
             <div className="p-6 text-center space-y-3">
-              <p className="text-xs font-semibold text-rose-700">
+              <p className="text-xs font-semibold text-rose-700 dark:text-rose-400">
                 {renderError || 'Receipt rendering encountered an error.'}
               </p>
               <button
                 type="button"
                 onClick={() => setRenderNonce((n) => n + 1)}
-                className="min-h-[38px] px-4 py-1.5 rounded-xl bg-slate-900 text-white text-xs font-semibold"
+                className="min-h-[38px] px-4 py-1.5 rounded-xl bg-slate-900 dark:bg-slate-700 dark:hover:bg-slate-600 text-white text-xs font-semibold"
               >
                 Retry Render
               </button>
@@ -230,7 +230,7 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
               type="button"
               disabled={busyAction !== null}
               onClick={() => void handleSaveOrSharePdf()}
-              className="min-h-[44px] px-3 py-2.5 bg-slate-100 hover:bg-slate-200 disabled:opacity-60 text-slate-800 font-semibold text-sm rounded-xl flex items-center justify-center gap-2 transition-colors"
+              className="min-h-[44px] px-3 py-2.5 bg-slate-100 dark:bg-[#192330] hover:bg-slate-200 dark:hover:bg-[#212e3d] disabled:opacity-60 text-slate-800 dark:text-slate-100 font-semibold text-sm rounded-xl flex items-center justify-center gap-2 transition-colors"
             >
               <FileText className="w-4 h-4" />
               <span>{busyAction === 'pdf' ? 'Saving...' : 'PDF Receipt'}</span>
@@ -239,7 +239,7 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
               type="button"
               disabled={busyAction !== null}
               onClick={() => void handlePrint()}
-              className="min-h-[44px] px-3 py-2.5 bg-white border border-slate-200 hover:bg-slate-50 disabled:opacity-60 text-slate-800 font-semibold text-sm rounded-xl flex items-center justify-center gap-2 transition-colors"
+              className="min-h-[44px] px-3 py-2.5 bg-white dark:bg-[#192330] border border-slate-200 dark:border-[#273545] hover:bg-slate-50 dark:hover:bg-[#212e3d] disabled:opacity-60 text-slate-800 dark:text-slate-100 font-semibold text-sm rounded-xl flex items-center justify-center gap-2 transition-colors"
             >
               <Printer className="w-4 h-4" />
               <span>{busyAction === 'print' ? 'Printing...' : 'Print Receipt'}</span>
@@ -251,7 +251,7 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
               href={waUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="min-h-[42px] px-3 py-2 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 font-semibold text-xs rounded-xl flex items-center justify-center gap-1.5 transition-colors"
+              className="min-h-[42px] px-3 py-2 bg-emerald-50 dark:bg-emerald-500/15 hover:bg-emerald-100 dark:hover:bg-emerald-500/25 border border-emerald-200 dark:border-emerald-500/35 text-emerald-800 dark:text-emerald-300 font-semibold text-xs rounded-xl flex items-center justify-center gap-1.5 transition-colors"
             >
               <MessageCircle className="w-3.5 h-3.5" />
               <span>WhatsApp Text</span>
@@ -259,7 +259,7 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="min-h-[42px] px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white font-semibold text-sm rounded-xl flex items-center justify-center gap-2 transition-colors"
+              className="min-h-[42px] px-4 py-2 bg-slate-900 dark:bg-slate-700 hover:bg-slate-800 dark:hover:bg-slate-600 text-white font-semibold text-sm rounded-xl flex items-center justify-center gap-2 transition-colors"
             >
               <Check className="w-4 h-4" />
               <span>Done</span>

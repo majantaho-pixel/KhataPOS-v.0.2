@@ -19,6 +19,7 @@ export function createEmptyStoreState(): KiranaAppState {
     cloudServerUrl: '',
     language: 'en',
     appearanceDensity: 'comfortable',
+    theme: 'system',
     showPopupCalculator: true,
     posSortMode: 'best_selling',
     security: {
@@ -260,6 +261,10 @@ export function normalizeKiranaState(
       typeof raw.cloudServerUrl === 'string' ? raw.cloudServerUrl : '',
     language: raw.language === 'ur' ? 'ur' : 'en',
     appearanceDensity: raw.appearanceDensity === 'compact' ? 'compact' : 'comfortable',
+    theme:
+      raw.theme === 'light' || raw.theme === 'dark' || raw.theme === 'system'
+        ? raw.theme
+        : 'system',
     showPopupCalculator: raw.showPopupCalculator !== false,
     posSortMode: raw.posSortMode === 'alphabetical' ? 'alphabetical' : 'best_selling',
     security: {

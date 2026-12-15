@@ -113,24 +113,24 @@ export const RateListModal: React.FC<RateListModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/55 backdrop-blur-xs print-modal-root"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/55 dark:bg-slate-950/80 backdrop-blur-xs print-modal-root"
       onClick={onClose}
       role="dialog"
       aria-modal="true"
       aria-labelledby="rate-list-modal-title"
     >
       <div
-        className="w-full sm:max-w-2xl bg-white rounded-t-3xl sm:rounded-2xl p-4 sm:p-6 shadow-2xl max-h-[92dvh] overflow-y-auto print-only-receipt"
+        className="w-full sm:max-w-2xl bg-white dark:bg-[#131b24] dark:border dark:border-[#273545] rounded-t-3xl sm:rounded-2xl p-4 sm:p-6 shadow-2xl max-h-[92dvh] overflow-y-auto print-only-receipt"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="w-10 h-1.5 bg-slate-200 rounded-full mx-auto mb-3 sm:hidden no-print" />
+        <div className="w-10 h-1.5 bg-slate-200 dark:bg-[#2c3b4e] rounded-full mx-auto mb-3 sm:hidden no-print" />
 
         <div className="flex items-center justify-between gap-3 mb-3 no-print">
           <div>
-            <h3 id="rate-list-modal-title" className="text-lg font-bold text-slate-900">
+            <h3 id="rate-list-modal-title" className="text-lg font-bold text-slate-900 dark:text-slate-100">
               Customer Rate List (A4 PDF)
             </h3>
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-slate-500 dark:text-slate-400">
               {plan.totalProducts} active items · Two side-by-side price groups · Customer selling rates only
             </p>
           </div>
@@ -138,15 +138,15 @@ export const RateListModal: React.FC<RateListModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Close rate list"
-            className="min-h-[44px] min-w-[44px] -mr-2 flex items-center justify-center rounded-full text-slate-500 hover:bg-slate-100"
+            className="min-h-[44px] min-w-[44px] -mr-2 flex items-center justify-center rounded-full text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-[#212e3d] hover:text-slate-900 dark:hover:text-slate-100"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
         {plan.exceedsSinglePage && (
-          <div className="mb-3 p-3 bg-amber-50 border border-amber-200 rounded-xl flex items-start gap-2.5 text-xs text-amber-900 no-print">
-            <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+          <div className="mb-3 p-3 bg-amber-50 dark:bg-amber-500/15 border border-amber-200 dark:border-amber-500/35 rounded-xl flex items-start gap-2.5 text-xs text-amber-900 dark:text-amber-200 no-print">
+            <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
             <div>
               <strong>Large Catalog ({plan.totalProducts} items):</strong> To keep print legible
               (single A4 page max ~{plan.singlePageMaxItems} items), all{' '}
@@ -157,15 +157,15 @@ export const RateListModal: React.FC<RateListModalProps> = ({
         )}
 
         {plan.totalProducts === 0 ? (
-          <div className="py-10 text-center bg-slate-50 border border-slate-200 rounded-2xl text-sm text-slate-500 mb-4">
+          <div className="py-10 text-center bg-slate-50 dark:bg-[#192330] border border-slate-200 dark:border-[#273545] rounded-2xl text-sm text-slate-500 dark:text-slate-400 mb-4">
             No active products with prices yet. Add products in Stock first to generate a Rate List.
           </div>
         ) : (
-          <div className="space-y-3 mb-4 max-h-[52dvh] overflow-y-auto rounded-xl border border-slate-200 bg-slate-100 p-2 sm:p-3 print-only-receipt print-a4-scroll">
+          <div className="space-y-3 mb-4 max-h-[52dvh] overflow-y-auto rounded-xl border border-slate-200 dark:border-[#273545] bg-slate-100 dark:bg-[#0e151d] p-2 sm:p-3 print-only-receipt print-a4-scroll">
             {previewUrls.map((src, idx) => (
               <div
                 key={`ratelist-page-${idx}`}
-                className="bg-white rounded-lg overflow-hidden shadow-xs border border-slate-200"
+                className="bg-white rounded-lg overflow-hidden shadow-xs border border-slate-200 dark:border-[#273545]"
               >
                 <img
                   src={src}
@@ -203,7 +203,7 @@ export const RateListModal: React.FC<RateListModalProps> = ({
               type="button"
               disabled={busyAction !== null || plan.totalProducts === 0}
               onClick={() => void handlePrint()}
-              className="min-h-[46px] px-4 py-2.5 bg-white border border-slate-200 hover:bg-slate-50 disabled:opacity-50 text-slate-800 font-semibold text-sm rounded-xl flex items-center justify-center gap-2 transition-colors"
+              className="min-h-[46px] px-4 py-2.5 bg-white dark:bg-[#192330] border border-slate-200 dark:border-[#273545] hover:bg-slate-50 dark:hover:bg-[#212e3d] disabled:opacity-50 text-slate-800 dark:text-slate-100 font-semibold text-sm rounded-xl flex items-center justify-center gap-2 transition-colors"
             >
               <Printer className="w-4 h-4" />
               <span>{busyAction === 'print' ? 'Printing...' : 'Print'}</span>
@@ -213,7 +213,7 @@ export const RateListModal: React.FC<RateListModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="w-full min-h-[42px] bg-slate-900 hover:bg-slate-800 text-white font-semibold text-sm rounded-xl flex items-center justify-center gap-2 transition-colors"
+            className="w-full min-h-[42px] bg-slate-900 dark:bg-slate-700 hover:bg-slate-800 dark:hover:bg-slate-600 text-white font-semibold text-sm rounded-xl flex items-center justify-center gap-2 transition-colors"
           >
             <Check className="w-4 h-4" />
             <span>Done</span>

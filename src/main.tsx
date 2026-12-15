@@ -2,6 +2,9 @@ import {createRoot} from 'react-dom/client';
 import {registerSW} from 'virtual:pwa-register';
 import App from './App.tsx';
 import './index.css';
+import {applyThemeToDocument, readStoredThemePreference} from './utils/themeManager';
+
+applyThemeToDocument(readStoredThemePreference());
 
 try {
   const isNativeCapacitor = Boolean(

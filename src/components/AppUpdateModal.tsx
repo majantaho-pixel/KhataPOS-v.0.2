@@ -116,6 +116,11 @@ export const AppUpdateModal: React.FC<AppUpdateModalProps> = ({
 
   const startDownloadAndInstall = useCallback(
     async (targetResult: UpdateCheckResult) => {
+      if (!targetResult.updateAvailable || targetResult.updateKind === 'none') {
+        setPhase('up_to_date');
+        return;
+      }
+
       // Best-effort pre-update safety backup into the configured backup folder (never blocks update)
       if (onBeforeNativeUpdate) {
         try {
@@ -381,28 +386,28 @@ export const AppUpdateModal: React.FC<AppUpdateModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/50 backdrop-blur-xs p-0 sm:p-4 no-print"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/50 dark:bg-slate-950/75 backdrop-blur-xs p-0 sm:p-4 no-print"
       onClick={phase === 'downloading' ? undefined : onClose}
       role="dialog"
       aria-modal="true"
       aria-labelledby="app-update-modal-title"
     >
       <div
-        className="w-full sm:max-w-md bg-white rounded-t-3xl sm:rounded-2xl p-5 sm:p-6 shadow-2xl border border-slate-200 max-h-[90dvh] overflow-y-auto"
+        className="w-full sm:max-w-md bg-white dark:bg-[#131b24] rounded-t-3xl sm:rounded-2xl p-5 sm:p-6 shadow-2xl border border-slate-200 dark:border-[#273545] max-h-[90dvh] overflow-y-auto"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="w-10 h-1.5 bg-slate-200 rounded-full mx-auto mb-3 sm:hidden" />
+        <div className="w-10 h-1.5 bg-slate-200 dark:bg-[#2c3b4e] rounded-full mx-auto mb-3 sm:hidden" />
 
         <div className="flex items-start justify-between gap-3 mb-4">
           <div className="flex items-center gap-2.5">
-            <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0">
+            <div className="w-10 h-10 rounded-xl bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 flex items-center justify-center shrink-0">
               <Smartphone className="w-5 h-5" />
             </div>
             <div>
-              <h3 id="app-update-modal-title" className="text-base font-extrabold text-slate-900">
+              <h3 id="app-update-modal-title" className="text-base font-extrabold text-slate-900 dark:text-slate-100">
                 Auto Update
               </h3>
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-slate-500 dark:text-slate-400">
                 {isDeltaFlow ? 'Background Delta Sync' : 'Main Update Source'}
               </p>
             </div>
@@ -412,7 +417,7 @@ export const AppUpdateModal: React.FC<AppUpdateModalProps> = ({
             onClick={onClose}
             disabled={phase === 'downloading'}
             aria-label="Close auto update dialog"
-            className="min-h-[40px] min-w-[40px] -mr-2 -mt-1 flex items-center justify-center rounded-full text-slate-500 hover:bg-slate-100 disabled:opacity-40"
+            className="min-h-[40px] min-w-[40px] -mr-2 -mt-1 flex items-center justify-center rounded-full text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-[#212e3d] disabled:opacity-40"
           >
             <X className="w-5 h-5" />
           </button>
@@ -421,15 +426,15 @@ export const AppUpdateModal: React.FC<AppUpdateModalProps> = ({
         {/* Version Comparison Bar */}
         {checkResult && (
           <div className="grid grid-cols-2 gap-2.5 mb-4 text-xs">
-            <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl">
-              <span className="block text-slate-500">Installed Version</span>
-              <span className="font-bold text-slate-900 mt-0.5 block tabular-nums">
+            <div className="p-3 bg-slate-50 dark:bg-[#192330] border border-slate-200 dark:border-[#273545] rounded-xl">
+              <span className="block text-slate-500 dark:text-slate-400">Installed Version</span>
+              <span className="font-bold text-slate-900 dark:text-slate-100 mt-0.5 block tabular-nums">
                 {checkResult.currentVersionLabel}
               </span>
             </div>
-            <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl">
-              <span className="block text-slate-500">Latest Version</span>
-              <span className="font-bold text-slate-900 mt-0.5 block tabular-nums">
+            <div className="p-3 bg-slate-50 dark:bg-[#192330] border border-slate-200 dark:border-[#273545] rounded-xl">
+              <span className="block text-slate-500 dark:text-slate-400">Latest Version</span>
+              <span className="font-bold text-slate-900 dark:text-slate-100 mt-0.5 block tabular-nums">
                 {checkResult.latestVersionLabel}
               </span>
             </div>
@@ -437,7 +442,7 @@ export const AppUpdateModal: React.FC<AppUpdateModalProps> = ({
         )}
 
         {preUpdateBackupResult && preUpdateBackupResult.saved && preUpdateBackupResult.fileName && (
-          <div className="mb-3 p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-[11px] text-emerald-900">
+          <div className="mb-3 p-3 bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200 dark:border-emerald-500/35 rounded-xl text-[11px] text-emerald-900 dark:text-emerald-200">
             <strong>Safety Backup Saved:</strong> {preUpdateBackupResult.fileName}
             {preUpdateBackupResult.folderLabel ? ` in ${preUpdateBackupResult.folderLabel}` : ''}
           </div>
@@ -446,7 +451,7 @@ export const AppUpdateModal: React.FC<AppUpdateModalProps> = ({
         {preUpdateBackupResult &&
           !preUpdateBackupResult.saved &&
           checkResult?.updateKind === 'native_apk' && (
-            <div className="mb-3 p-3 bg-amber-50 border border-amber-200 rounded-xl text-[11px] text-amber-900">
+            <div className="mb-3 p-3 bg-amber-50 dark:bg-amber-500/15 border border-amber-200 dark:border-amber-500/35 rounded-xl text-[11px] text-amber-900 dark:text-amber-200">
               {preUpdateBackupResult.folderSelected
                 ? `Could not auto-save pre-update safety backup (${preUpdateBackupResult.error || 'folder unreachable'}). Existing app data stays preserved on compatible updates.`
                 : 'Tip: Select a Backup Folder in Settings › Backup & Restore to keep automatic safety copies before future APK upgrades.'}
@@ -455,12 +460,12 @@ export const AppUpdateModal: React.FC<AppUpdateModalProps> = ({
 
         {/* Phase 1: Checking */}
         {phase === 'checking' && (
-          <div className="p-5 bg-slate-50 border border-slate-200 rounded-2xl text-center space-y-2.5">
-            <RefreshCw className="w-6 h-6 text-emerald-600 animate-spin mx-auto" />
-            <p className="text-sm font-semibold text-slate-800">
+          <div className="p-5 bg-slate-50 dark:bg-[#192330] border border-slate-200 dark:border-[#273545] rounded-2xl text-center space-y-2.5">
+            <RefreshCw className="w-6 h-6 text-emerald-600 dark:text-emerald-400 animate-spin mx-auto" />
+            <p className="text-sm font-semibold text-slate-800 dark:text-slate-100">
               Checking for updates...
             </p>
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-slate-500 dark:text-slate-400">
               Only changed files download automatically in the background.
             </p>
           </div>
@@ -469,11 +474,11 @@ export const AppUpdateModal: React.FC<AppUpdateModalProps> = ({
         {/* Phase 2: Up to Date */}
         {phase === 'up_to_date' && (
           <div className="space-y-4">
-            <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-2xl flex items-start gap-3">
-              <CheckCircle2 className="w-5 h-5 text-emerald-700 shrink-0 mt-0.5" />
+            <div className="p-4 bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200 dark:border-emerald-500/35 rounded-2xl flex items-start gap-3">
+              <CheckCircle2 className="w-5 h-5 text-emerald-700 dark:text-emerald-400 shrink-0 mt-0.5" />
               <div className="space-y-1">
-                <p className="text-sm font-bold text-emerald-900">App is already up to date.</p>
-                <p className="text-xs text-emerald-800">
+                <p className="text-sm font-bold text-emerald-900 dark:text-emerald-200">You&apos;re using the latest version.</p>
+                <p className="text-xs text-emerald-800 dark:text-emerald-300">
                   {checkResult?.publishedAt
                     ? `Published: ${formatDate(checkResult.publishedAt) || checkResult.publishedAt.slice(0, 10)}`
                     : 'No newer version is currently available.'}
@@ -485,7 +490,7 @@ export const AppUpdateModal: React.FC<AppUpdateModalProps> = ({
               <button
                 type="button"
                 onClick={() => void runUpdateCheck()}
-                className="flex-1 min-h-[44px] px-4 py-2 bg-white border border-slate-200 hover:bg-slate-50 text-slate-800 text-sm font-semibold rounded-xl flex items-center justify-center gap-2"
+                className="flex-1 min-h-[44px] px-4 py-2 bg-white dark:bg-[#192330] border border-slate-200 dark:border-[#273545] hover:bg-slate-50 dark:hover:bg-[#212e3d] text-slate-800 dark:text-slate-100 text-sm font-semibold rounded-xl flex items-center justify-center gap-2"
               >
                 <RefreshCw className="w-4 h-4" />
                 <span>Check Again</span>
@@ -493,7 +498,7 @@ export const AppUpdateModal: React.FC<AppUpdateModalProps> = ({
               <button
                 type="button"
                 onClick={onClose}
-                className="min-h-[44px] px-5 py-2 bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold rounded-xl"
+                className="min-h-[44px] px-5 py-2 bg-slate-900 dark:bg-slate-700 hover:bg-slate-800 dark:hover:bg-slate-600 text-white text-sm font-semibold rounded-xl"
               >
                 Done
               </button>
@@ -504,31 +509,31 @@ export const AppUpdateModal: React.FC<AppUpdateModalProps> = ({
         {/* Phase 3: Update Available (shown only if download cancelled or manual trigger needed) */}
         {phase === 'available' && checkResult && (
           <div className="space-y-4">
-            <div className="p-4 bg-emerald-50/70 border border-emerald-200 rounded-2xl space-y-2">
+            <div className="p-4 bg-emerald-50/70 dark:bg-emerald-500/15 border border-emerald-200 dark:border-emerald-500/35 rounded-2xl space-y-2">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-sm font-bold text-emerald-900">
+                <span className="text-sm font-bold text-emerald-900 dark:text-emerald-200">
                   New Update Available
                 </span>
                 {checkResult.updateKind === 'native_apk' && checkResult.apkAsset?.size ? (
-                  <span className="text-xs font-semibold text-emerald-800 tabular-nums">
+                  <span className="text-xs font-semibold text-emerald-800 dark:text-emerald-300 tabular-nums">
                     {formatApkFileSize(checkResult.apkAsset.size)}
                   </span>
                 ) : null}
               </div>
-              <p className="text-xs text-emerald-800">
+              <p className="text-xs text-emerald-800 dark:text-emerald-300">
                 {checkResult.reason}
               </p>
               {checkResult.releaseNotes && (
-                <p className="text-xs text-slate-700 bg-white/80 border border-emerald-100 rounded-xl p-2.5 whitespace-pre-line max-h-28 overflow-y-auto">
+                <p className="text-xs text-slate-700 dark:text-slate-200 bg-white/80 dark:bg-[#131b24]/90 border border-emerald-100 dark:border-emerald-500/25 rounded-xl p-2.5 whitespace-pre-line max-h-28 overflow-y-auto">
                   {checkResult.releaseNotes}
                 </p>
               )}
             </div>
 
-            <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl flex items-start gap-2.5 text-xs text-slate-600">
-              <ShieldCheck className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
+            <div className="p-3 bg-slate-50 dark:bg-[#192330] border border-slate-200 dark:border-[#273545] rounded-xl flex items-start gap-2.5 text-xs text-slate-600 dark:text-slate-300">
+              <ShieldCheck className="w-4 h-4 text-emerald-700 dark:text-emerald-400 shrink-0 mt-0.5" />
               <span>
-                <strong className="text-slate-900">Your data is safe:</strong> Updating applies
+                <strong className="text-slate-900 dark:text-slate-100">Your data is safe:</strong> Updating applies
                 in-place and preserves all Khata ledgers, bills, products, stock, settings, and local files.
               </span>
             </div>
@@ -547,8 +552,8 @@ export const AppUpdateModal: React.FC<AppUpdateModalProps> = ({
         {/* Phase 4: Downloading Delta / Update */}
         {phase === 'downloading' && (
           <div className="space-y-4">
-            <div className="p-4 bg-slate-50 border border-slate-200 rounded-2xl space-y-3">
-              <div className="flex items-center justify-between text-xs font-semibold text-slate-700">
+            <div className="p-4 bg-slate-50 dark:bg-[#192330] border border-slate-200 dark:border-[#273545] rounded-2xl space-y-3">
+              <div className="flex items-center justify-between text-xs font-semibold text-slate-700 dark:text-slate-200">
                 <span>
                   {progress.phase === 'verifying'
                     ? 'Verifying updated files...'
@@ -558,17 +563,17 @@ export const AppUpdateModal: React.FC<AppUpdateModalProps> = ({
                         ? 'Downloading only changed files...'
                         : 'Downloading native app update...'}
                 </span>
-                <span className="tabular-nums font-bold text-emerald-700">
+                <span className="tabular-nums font-bold text-emerald-700 dark:text-emerald-400">
                   {progress.percent}%
                 </span>
               </div>
-              <div className="w-full h-2.5 bg-slate-200 rounded-full overflow-hidden">
+              <div className="w-full h-2.5 bg-slate-200 dark:bg-[#273545] rounded-full overflow-hidden">
                 <div
                   className="h-full bg-emerald-600 transition-all duration-150"
                   style={{ width: `${Math.min(100, Math.max(4, progress.percent))}%` }}
                 />
               </div>
-              <div className="text-[11px] text-slate-500 tabular-nums flex justify-between gap-2">
+              <div className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums flex justify-between gap-2">
                 <span>
                   {progress.downloadedBytes > 0
                     ? `${formatApkFileSize(progress.downloadedBytes)} downloaded`
@@ -580,7 +585,7 @@ export const AppUpdateModal: React.FC<AppUpdateModalProps> = ({
               </div>
               {typeof progress.changedFilesCount === 'number' &&
                 typeof progress.reusedFilesCount === 'number' && (
-                  <p className="text-[11px] text-emerald-700 font-medium">
+                  <p className="text-[11px] text-emerald-700 dark:text-emerald-400 font-medium">
                     {progress.changedFilesCount} changed file{progress.changedFilesCount === 1 ? '' : 's'} ·{' '}
                     {progress.reusedFilesCount} unchanged reused locally
                     {progress.savedBytes && progress.savedBytes > 0
@@ -594,7 +599,7 @@ export const AppUpdateModal: React.FC<AppUpdateModalProps> = ({
               <button
                 type="button"
                 onClick={() => void handleCancelDownload()}
-                className="w-full min-h-[42px] px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-xl"
+                className="w-full min-h-[42px] px-4 py-2 bg-slate-100 dark:bg-[#192330] hover:bg-slate-200 dark:hover:bg-[#212e3d] text-slate-700 dark:text-slate-200 text-xs font-semibold rounded-xl"
               >
                 Cancel Update
               </button>
@@ -605,7 +610,7 @@ export const AppUpdateModal: React.FC<AppUpdateModalProps> = ({
         {/* Phase 5: Android Unknown App Install Permission Needed (only when native APK upgrade is required) */}
         {phase === 'needs_permission' && (
           <div className="space-y-4">
-            <div className="p-4 bg-amber-50 border border-amber-200 rounded-2xl space-y-2 text-xs text-amber-900">
+            <div className="p-4 bg-amber-50 dark:bg-amber-500/15 border border-amber-200 dark:border-amber-500/35 rounded-2xl space-y-2 text-xs text-amber-900 dark:text-amber-200">
               <p className="text-sm font-bold">Install Permission Required</p>
               <p>
                 This release updates native Android components. Android requires permission once for
@@ -630,7 +635,7 @@ export const AppUpdateModal: React.FC<AppUpdateModalProps> = ({
               <button
                 type="button"
                 onClick={() => void handleRetryCachedInstall()}
-                className="w-full min-h-[42px] px-4 py-2 bg-white border border-slate-200 hover:bg-slate-50 text-slate-800 text-xs font-semibold rounded-xl"
+                className="w-full min-h-[42px] px-4 py-2 bg-white dark:bg-[#192330] border border-slate-200 dark:border-[#273545] hover:bg-slate-50 dark:hover:bg-[#212e3d] text-slate-800 dark:text-slate-100 text-xs font-semibold rounded-xl"
               >
                 Install Update
               </button>
@@ -641,10 +646,10 @@ export const AppUpdateModal: React.FC<AppUpdateModalProps> = ({
         {/* Phase 6: Native PackageInstaller Launched */}
         {phase === 'installing' && (
           <div className="space-y-4">
-            <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-2xl space-y-2 text-xs text-emerald-900">
+            <div className="p-4 bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200 dark:border-emerald-500/35 rounded-2xl space-y-2 text-xs text-emerald-900 dark:text-emerald-200">
               <p className="text-sm font-bold">Android PackageInstaller Ready</p>
               {installNote && (
-                <p className="font-medium text-emerald-950">{installNote}</p>
+                <p className="font-medium text-emerald-950 dark:text-emerald-100">{installNote}</p>
               )}
               <ul className="list-disc pl-4 space-y-1">
                 <li>
@@ -672,7 +677,7 @@ export const AppUpdateModal: React.FC<AppUpdateModalProps> = ({
                 onClick={onClose}
                 className={`${
                   checkResult?.installedInfo.isNativeAndroid ? '' : 'flex-1 '
-                }min-h-[44px] px-5 py-2 bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold rounded-xl`}
+                }min-h-[44px] px-5 py-2 bg-slate-900 dark:bg-slate-700 hover:bg-slate-800 dark:hover:bg-slate-600 text-white text-sm font-semibold rounded-xl`}
               >
                 Done
               </button>
@@ -683,11 +688,11 @@ export const AppUpdateModal: React.FC<AppUpdateModalProps> = ({
         {/* Phase 6b: Install Completed */}
         {phase === 'installed' && (
           <div className="space-y-4">
-            <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-2xl flex items-start gap-3">
-              <CheckCircle2 className="w-5 h-5 text-emerald-700 shrink-0 mt-0.5" />
+            <div className="p-4 bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200 dark:border-emerald-500/35 rounded-2xl flex items-start gap-3">
+              <CheckCircle2 className="w-5 h-5 text-emerald-700 dark:text-emerald-400 shrink-0 mt-0.5" />
               <div className="space-y-1">
-                <p className="text-sm font-bold text-emerald-900">App Updated Successfully</p>
-                <p className="text-xs text-emerald-800">
+                <p className="text-sm font-bold text-emerald-900 dark:text-emerald-200">App Updated Successfully</p>
+                <p className="text-xs text-emerald-800 dark:text-emerald-300">
                   {installNote || 'All existing Khata records, bills, stock, and settings were preserved.'}
                 </p>
               </div>
@@ -705,18 +710,18 @@ export const AppUpdateModal: React.FC<AppUpdateModalProps> = ({
         {/* Phase 7: Error State */}
         {phase === 'error' && (
           <div className="space-y-4">
-            <div className="p-4 bg-rose-50 border border-rose-200 rounded-2xl flex items-start gap-3">
-              <AlertCircle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
+            <div className="p-4 bg-rose-50 dark:bg-rose-500/15 border border-rose-200 dark:border-rose-500/35 rounded-2xl flex items-start gap-3">
+              <AlertCircle className="w-5 h-5 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
               <div className="space-y-1">
-                <p className="text-sm font-bold text-rose-900">Update Check Failed</p>
-                <p className="text-xs text-rose-800">{errorMessage}</p>
+                <p className="text-sm font-bold text-rose-900 dark:text-rose-200">Update Check Failed</p>
+                <p className="text-xs text-rose-800 dark:text-rose-300">{errorMessage}</p>
               </div>
             </div>
 
             {/signing migration|signing certificate/i.test(errorMessage) && (
-              <div className="p-3.5 bg-amber-50 border border-amber-200 rounded-2xl text-xs text-amber-950 space-y-1.5">
-                <p className="font-bold text-amber-900">Safe One-Time Migration Steps</p>
-                <ol className="list-decimal pl-4 space-y-1 text-amber-900">
+              <div className="p-3.5 bg-amber-50 dark:bg-amber-500/15 border border-amber-200 dark:border-amber-500/35 rounded-2xl text-xs text-amber-950 dark:text-amber-200 space-y-1.5">
+                <p className="font-bold text-amber-900 dark:text-amber-100">Safe One-Time Migration Steps</p>
+                <ol className="list-decimal pl-4 space-y-1 text-amber-900 dark:text-amber-200">
                   <li>
                     Open <strong>Settings &rsaquo; Backup &amp; Restore</strong> and save a verified backup to your folder.
                   </li>
@@ -742,7 +747,7 @@ export const AppUpdateModal: React.FC<AppUpdateModalProps> = ({
               <button
                 type="button"
                 onClick={onClose}
-                className="min-h-[44px] px-5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 text-sm font-semibold rounded-xl"
+                className="min-h-[44px] px-5 py-2 bg-slate-100 dark:bg-[#192330] hover:bg-slate-200 dark:hover:bg-[#212e3d] text-slate-800 dark:text-slate-100 text-sm font-semibold rounded-xl"
               >
                 Close
               </button>

@@ -85,6 +85,20 @@ export interface ReceiptBridgeNative {
     sizeBytes?: number;
     lastModified?: number;
   }>;
+  saveAutoBackup?: (opts: {
+    fileName: string;
+    jsonContent: string;
+  }) => Promise<{
+    saved?: boolean;
+    location?: 'android_saf' | 'app_storage';
+    fileName?: string;
+    documentUri?: string;
+    sizeBytes?: number;
+    lastModified?: number;
+    folderUri?: string;
+    folderLabel?: string;
+    error?: string;
+  }>;
 }
 
 export function getReceiptBridgePlugin(): ReceiptBridgeNative | null {

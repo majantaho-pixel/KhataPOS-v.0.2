@@ -439,15 +439,40 @@ export function evaluateUpdateStatus(params: {
 
   // A. Native Android with OTA Delta Support (default path — downloads ONLY changed files)
   if (installed.isNativeAndroid && installed.otaSupported && otaManifest) {
+    // Always compare installed vs latest version and build first so matching or older
+    // releases never trigger APK/OTA downloads on nativeCompatHash or timestamp differences.
+    const semverCmp =
+      latestSemver && installedSemver
+        ? compareSemverTuples(latestSemver, installedSemver)
+        : 0;
+    const hasNewerBuild = otaManifest.buildNumber > effectiveBuildNumber;
+    const hasOlderBuild =
+      effectiveBuildNumber > 0 && otaManifest.buildNumber < effectiveBuildNumber;
+    const isSameOrOlderRelease =
+      hasOlderBuild ||
+      (effectiveBuildNumber > 0 &&
+        otaManifest.buildNumber === effectiveBuildNumber &&
+        semverCmp <= 0);
+
+    if (isSameOrOlderRelease) {
+      return {
+        ...baseResult,
+        updateAvailable: false,
+        updateKind: 'none',
+        reason: 'App is already up to date.',
+      };
+    }
+
     const nativeCompatMismatch = Boolean(
       otaManifest.nativeCompatHash &&
       installed.nativeCompatHash &&
       otaManifest.nativeCompatHash.toLowerCase() !== installed.nativeCompatHash.toLowerCase()
     );
-    // Require a full APK update only if native Java/Gradle/plugins changed or minNativeVersionCode bumped
+    const hasNewerApkBuild = otaManifest.buildNumber > (installed.versionCode || 0);
+    // Require a full APK update only if release build is newer AND native Java/Gradle/plugins changed or minNativeVersionCode bumped
     if (
-      otaManifest.minNativeVersionCode > (installed.versionCode || 1) ||
-      nativeCompatMismatch
+      hasNewerApkBuild &&
+      (otaManifest.minNativeVersionCode > (installed.versionCode || 1) || nativeCompatMismatch)
     ) {
       if (!apkAsset) {
         return {
@@ -479,13 +504,10 @@ export function evaluateUpdateStatus(params: {
       };
     }
 
-    const isNewerOtaBuild = otaManifest.buildNumber > effectiveBuildNumber;
-    const isSameBuildHotfix =
-      otaManifest.buildNumber === effectiveBuildNumber &&
-      Boolean(installed.activeOtaBundleHash) &&
-      installed.activeOtaBundleHash!.toLowerCase() !== otaManifest.bundleHash.toLowerCase();
+    const isNewerSemverSameBuild =
+      otaManifest.buildNumber === effectiveBuildNumber && semverCmp > 0;
 
-    if (isNewerOtaBuild || isSameBuildHotfix) {
+    if (hasNewerBuild || isNewerSemverSameBuild) {
       return {
         ...baseResult,
         updateAvailable: true,
@@ -552,7 +574,7 @@ export function evaluateUpdateStatus(params: {
 
   if (
     latestBuildNumber !== null &&
-    installed.versionCode > 0
+    effectiveBuildNumber > 0
   ) {
     if (latestBuildNumber > effectiveBuildNumber) {
       const label = latestSemver
@@ -583,7 +605,7 @@ export function evaluateUpdateStatus(params: {
         reason: `New version ${latestVersionLabel} is available.`,
       };
     }
-    if (cmp < 0) {
+    if (cmp <= 0) {
       return {
         ...baseResult,
         updateAvailable: false,

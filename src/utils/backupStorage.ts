@@ -2,7 +2,7 @@ import type { KiranaAppState, LedgerAttachment } from '../types.ts';
 import { validateBackupData } from '../data/defaultData.ts';
 import { getReceiptBridgePlugin, saveBackupJsonFile } from './receiptGenerator.ts';
 
-export type BackupKind = 'manual' | 'pre_restore_safety' | 'pre_update_safety';
+export type BackupKind = 'manual' | 'auto_launch' | 'pre_restore_safety' | 'pre_update_safety';
 
 export interface BackupFolderStatus {
   mode: 'android_saf' | 'web_fs_directory' | 'file_fallback';
@@ -21,7 +21,7 @@ export interface BackupFileItem {
   sizeBytes: number;
   lastModified: number;
   createdAtIso: string;
-  kind: 'manual' | 'safety' | 'legacy';
+  kind: 'manual' | 'auto' | 'safety' | 'legacy';
 }
 
 export interface KhataBackupEnvelope {
@@ -184,7 +184,9 @@ export function formatBackupTimestampFilename(
       ? 'KhataPOS_PreRestore_Safety'
       : kind === 'pre_update_safety'
         ? 'KhataPOS_PreUpdate_Safety'
-        : 'KhataPOS_Backup';
+        : kind === 'auto_launch'
+          ? 'KhataPOS_AutoBackup'
+          : 'KhataPOS_Backup';
 
   const stem = `${prefix}_${y}-${m}-${d}_${hh}-${mm}-${ss}`;
   const baseName = `${stem}.json`;
@@ -221,9 +223,10 @@ export function formatBackupFileSize(bytes: number): string {
   return `${mb.toFixed(2)} MB`;
 }
 
-export function classifyBackupFilename(fileName: string): 'manual' | 'safety' | 'legacy' {
+export function classifyBackupFilename(fileName: string): 'manual' | 'auto' | 'safety' | 'legacy' {
   const lower = String(fileName || '').toLowerCase();
   if (lower.includes('safety')) return 'safety';
+  if (lower.startsWith('khatapos_autobackup_')) return 'auto';
   if (lower.startsWith('khatapos_backup_')) return 'manual';
   return 'legacy';
 }
@@ -440,7 +443,11 @@ export async function parseAndVerifyBackupPayload(
 
     const rawKind = obj.backupKind;
     const backupKind: BackupKind =
-      rawKind === 'pre_restore_safety' || rawKind === 'pre_update_safety' ? rawKind : 'manual';
+      rawKind === 'pre_restore_safety' ||
+      rawKind === 'pre_update_safety' ||
+      rawKind === 'auto_launch'
+        ? rawKind
+        : 'manual';
 
     return {
       ok: true,
@@ -883,4 +890,278 @@ export async function readBackupFromConfiguredFolder(
     sizeBytes: file.size,
     lastModified: file.lastModified,
   };
+}
+
+// --- Automatic Launch Backup Storage & Strict Once-Per-Launch Guard ---
+
+const AUTO_BACKUP_IDB_NAME = 'khatapos_auto_backups_v1';
+const AUTO_BACKUP_IDB_STORE = 'backups';
+
+export interface AutoLaunchBackupSaveResult {
+  saved: boolean;
+  location?: 'android_saf' | 'app_storage' | 'web_fs_directory' | 'indexeddb';
+  fileName?: string;
+  folderLabel?: string;
+  documentUri?: string;
+  sizeBytes?: number;
+  error?: string;
+}
+
+interface StoredAutoBackupRecord {
+  fileName: string;
+  jsonContent: string;
+  sizeBytes: number;
+  createdAt: string;
+}
+
+function resolveNonOverwritingJsonName(desiredName: string, existingNames: Set<string>): string {
+  const clean = (desiredName || 'KhataPOS_AutoBackup.json').trim().replace(/[^a-zA-Z0-9._-]/g, '_');
+  const withExt = clean.toLowerCase().endsWith('.json') ? clean : `${clean}.json`;
+  const stem = withExt.slice(0, -5);
+  const lowerExisting = new Set(Array.from(existingNames).map((n) => n.toLowerCase()));
+
+  if (!lowerExisting.has(withExt.toLowerCase())) {
+    return withExt;
+  }
+  for (let i = 2; i < 1000; i += 1) {
+    const candidate = `${stem}_${String(i).padStart(2, '0')}.json`;
+    if (!lowerExisting.has(candidate.toLowerCase())) {
+      return candidate;
+    }
+  }
+  return `${stem}_${Date.now()}.json`;
+}
+
+async function openAutoBackupDb(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const req = window.indexedDB.open(AUTO_BACKUP_IDB_NAME, 1);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(AUTO_BACKUP_IDB_STORE)) {
+        db.createObjectStore(AUTO_BACKUP_IDB_STORE, { keyPath: 'fileName' });
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error || new Error('Unable to open auto-backup storage'));
+  });
+}
+
+async function saveAutoBackupToIndexedDb(
+  fileName: string,
+  jsonContent: string
+): Promise<AutoLaunchBackupSaveResult> {
+  if (typeof window === 'undefined' || typeof window.indexedDB === 'undefined') {
+    return { saved: false, error: 'Persistent browser storage unavailable.' };
+  }
+  const db = await openAutoBackupDb();
+  try {
+    const existingKeys = await new Promise<string[]>((resolve, reject) => {
+      const tx = db.transaction(AUTO_BACKUP_IDB_STORE, 'readonly');
+      const req = tx.objectStore(AUTO_BACKUP_IDB_STORE).getAllKeys();
+      req.onsuccess = () => resolve((req.result || []).map((k) => String(k)));
+      req.onerror = () => reject(req.error);
+    });
+
+    const uniqueName = resolveNonOverwritingJsonName(fileName, new Set(existingKeys));
+    const sizeBytes = new TextEncoder().encode(jsonContent).length;
+    const record: StoredAutoBackupRecord = {
+      fileName: uniqueName,
+      jsonContent,
+      sizeBytes,
+      createdAt: new Date().toISOString(),
+    };
+
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(AUTO_BACKUP_IDB_STORE, 'readwrite');
+      tx.objectStore(AUTO_BACKUP_IDB_STORE).put(record);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error || new Error('Failed to write auto-backup'));
+    });
+
+    // Read-back verification
+    const verified = await new Promise<StoredAutoBackupRecord | null>((resolve, reject) => {
+      const tx = db.transaction(AUTO_BACKUP_IDB_STORE, 'readonly');
+      const req = tx.objectStore(AUTO_BACKUP_IDB_STORE).get(uniqueName);
+      req.onsuccess = () => resolve((req.result as StoredAutoBackupRecord) || null);
+      req.onerror = () => reject(req.error);
+    });
+
+    if (!verified || verified.sizeBytes !== sizeBytes || !verified.jsonContent.trim().startsWith('{')) {
+      return { saved: false, error: 'Auto-backup verification failed.' };
+    }
+
+    return {
+      saved: true,
+      location: 'indexeddb',
+      fileName: uniqueName,
+      folderLabel: 'Device Auto-Backup Storage',
+      documentUri: uniqueName,
+      sizeBytes,
+    };
+  } finally {
+    db.close();
+  }
+}
+
+export async function listLocalAutoBackups(): Promise<BackupFileItem[]> {
+  if (typeof window === 'undefined' || typeof window.indexedDB === 'undefined') {
+    return [];
+  }
+  try {
+    const db = await openAutoBackupDb();
+    try {
+      const records = await new Promise<StoredAutoBackupRecord[]>((resolve, reject) => {
+        const tx = db.transaction(AUTO_BACKUP_IDB_STORE, 'readonly');
+        const req = tx.objectStore(AUTO_BACKUP_IDB_STORE).getAll();
+        req.onsuccess = () => resolve((req.result as StoredAutoBackupRecord[]) || []);
+        req.onerror = () => reject(req.error);
+      });
+      const items: BackupFileItem[] = records.map((rec) => {
+        const ts = Date.parse(rec.createdAt) || parseTimestampFromBackupFilename(rec.fileName);
+        return {
+          id: rec.fileName,
+          fileName: rec.fileName,
+          documentUri: rec.fileName,
+          sizeBytes: rec.sizeBytes,
+          lastModified: ts,
+          createdAtIso: rec.createdAt || (ts > 0 ? new Date(ts).toISOString() : ''),
+          kind: classifyBackupFilename(rec.fileName),
+        };
+      });
+      return sortBackupFilesNewestFirst(items);
+    } finally {
+      db.close();
+    }
+  } catch {
+    return [];
+  }
+}
+
+export async function readLocalAutoBackup(fileName: string): Promise<string | null> {
+  if (typeof window === 'undefined' || typeof window.indexedDB === 'undefined') {
+    return null;
+  }
+  try {
+    const db = await openAutoBackupDb();
+    try {
+      const record = await new Promise<StoredAutoBackupRecord | null>((resolve, reject) => {
+        const tx = db.transaction(AUTO_BACKUP_IDB_STORE, 'readonly');
+        const req = tx.objectStore(AUTO_BACKUP_IDB_STORE).get(fileName);
+        req.onsuccess = () => resolve((req.result as StoredAutoBackupRecord) || null);
+        req.onerror = () => reject(req.error);
+      });
+      return record?.jsonContent ?? null;
+    } finally {
+      db.close();
+    }
+  } catch {
+    return null;
+  }
+}
+
+export async function saveAutoLaunchBackup(params: {
+  fileName: string;
+  jsonContent: string;
+}): Promise<AutoLaunchBackupSaveResult> {
+  if (!params.jsonContent || !params.jsonContent.trim().startsWith('{')) {
+    return { saved: false, error: 'Backup payload is empty or invalid.' };
+  }
+
+  // 1. Native Android: writes atomically to SAF folder if configured, otherwise app-private storage
+  const bridge = getReceiptBridgePlugin();
+  if (bridge && typeof bridge.saveAutoBackup === 'function') {
+    try {
+      const res = await bridge.saveAutoBackup({
+        fileName: params.fileName,
+        jsonContent: params.jsonContent,
+      });
+      if (res?.saved) {
+        return {
+          saved: true,
+          location: res.location === 'android_saf' ? 'android_saf' : 'app_storage',
+          fileName: res.fileName || params.fileName,
+          folderLabel: res.folderLabel,
+          documentUri: res.documentUri,
+          sizeBytes: Number(res.sizeBytes || new TextEncoder().encode(params.jsonContent).length),
+        };
+      }
+      return { saved: false, error: res?.error || 'Native auto-backup failed.' };
+    } catch (err) {
+      return {
+        saved: false,
+        error: err instanceof Error ? err.message : 'Native auto-backup failed.',
+      };
+    }
+  }
+
+  // 2. Web File System Access folder ONLY if permission is already granted (never prompt on launch)
+  if (canUseWebDirectoryPicker()) {
+    try {
+      const handle = await loadSavedWebDirectoryHandle();
+      if (handle) {
+        const perm = handle.queryPermission
+          ? await handle.queryPermission({ mode: 'readwrite' })
+          : 'granted';
+        if (perm === 'granted') {
+          const existingNames = new Set<string>();
+          for await (const entry of handle.values()) {
+            if (entry.kind === 'file') existingNames.add(entry.name);
+          }
+          const finalName = resolveNonOverwritingJsonName(params.fileName, existingNames);
+          const fileHandle = await handle.getFileHandle(finalName, { create: true });
+          const writable = await fileHandle.createWritable();
+          await writable.write(params.jsonContent);
+          await writable.close();
+
+          const writtenFile = await fileHandle.getFile();
+          if (writtenFile && writtenFile.size > 0) {
+            return {
+              saved: true,
+              location: 'web_fs_directory',
+              fileName: writtenFile.name,
+              folderLabel: handle.name,
+              documentUri: writtenFile.name,
+              sizeBytes: writtenFile.size,
+            };
+          }
+        }
+      }
+    } catch {
+      // Fall through safely to silent IndexedDB storage
+    }
+  }
+
+  // 3. Silent verified IndexedDB storage on web (never opens download dialogs on launch)
+  try {
+    return await saveAutoBackupToIndexedDb(params.fileName, params.jsonContent);
+  } catch (err) {
+    return {
+      saved: false,
+      error: err instanceof Error ? err.message : 'Auto-backup storage unavailable.',
+    };
+  }
+}
+
+let autoLaunchBackupStarted = false;
+let autoLaunchBackupPromise: Promise<AutoLaunchBackupSaveResult | null> | null = null;
+
+export function runOncePerLaunchAutoBackup(
+  task: () => Promise<AutoLaunchBackupSaveResult>
+): Promise<AutoLaunchBackupSaveResult | null> {
+  if (autoLaunchBackupStarted) {
+    return autoLaunchBackupPromise || Promise.resolve(null);
+  }
+  autoLaunchBackupStarted = true;
+  autoLaunchBackupPromise = Promise.resolve()
+    .then(() => task())
+    .catch((err) => ({
+      saved: false,
+      error: err instanceof Error ? err.message : 'Auto-backup failed.',
+    }));
+  return autoLaunchBackupPromise;
+}
+
+export function resetAutoBackupLaunchGuardForTests(): void {
+  autoLaunchBackupStarted = false;
+  autoLaunchBackupPromise = null;
 }

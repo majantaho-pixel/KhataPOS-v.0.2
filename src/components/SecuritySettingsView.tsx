@@ -26,6 +26,7 @@ interface SecuritySettingsViewProps {
   onUpdateSecurity: (next: SecuritySettings) => void;
   onLockNow: () => void;
   onNotify: (msg: string) => void;
+  compact?: boolean;
 }
 
 export const SecuritySettingsView: React.FC<SecuritySettingsViewProps> = ({
@@ -33,6 +34,7 @@ export const SecuritySettingsView: React.FC<SecuritySettingsViewProps> = ({
   onUpdateSecurity,
   onLockNow,
   onNotify,
+  compact = false,
 }) => {
   const [biometricCap, setBiometricCap] = useState<{
     available: boolean;
@@ -204,22 +206,24 @@ export const SecuritySettingsView: React.FC<SecuritySettingsViewProps> = ({
   };
 
   return (
-    <div className="space-y-5">
+    <div className={compact ? 'space-y-3.5' : 'space-y-5'}>
       {/* Status Banner */}
-      <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
+      <div className={`bg-white dark:bg-[#131b24] border border-slate-200 dark:border-[#273545] rounded-2xl ${compact ? 'p-3.5' : 'p-4 sm:p-5'} flex flex-wrap items-center justify-between gap-3`}>
         <div className="flex items-start gap-3">
           <div
             className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
-              configured ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'
+              configured
+                ? 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-400'
+                : 'bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300'
             }`}
           >
             <ShieldCheck className="w-5 h-5" />
           </div>
           <div>
-            <h3 className="text-base font-bold text-slate-900 uppercase tracking-tight">
+            <h3 className="text-base font-bold text-slate-900 dark:text-slate-100 uppercase tracking-tight">
               SECURITY &amp; APP LOCK
             </h3>
-            <p className="text-xs text-slate-500 mt-0.5">
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
               {configured
                 ? 'Customer Clear Khata & Delete Customer actions are protected.'
                 : 'Configure a PIN or Biometrics to protect destructive Khata actions.'}
@@ -231,7 +235,7 @@ export const SecuritySettingsView: React.FC<SecuritySettingsViewProps> = ({
           <button
             type="button"
             onClick={onLockNow}
-            className="min-h-[40px] px-3.5 py-1.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold rounded-xl inline-flex items-center gap-1.5"
+            className="min-h-[40px] px-3.5 py-1.5 bg-slate-900 dark:bg-[#192330] dark:border dark:border-[#2c3b4e] hover:bg-slate-800 dark:hover:bg-[#212e3d] text-white text-xs font-semibold rounded-xl inline-flex items-center gap-1.5"
           >
             <Lock className="w-3.5 h-3.5" />
             <span>Lock App Now</span>
@@ -241,16 +245,16 @@ export const SecuritySettingsView: React.FC<SecuritySettingsViewProps> = ({
 
       {/* Recovery Key Alert when newly generated */}
       {generatedRecoveryKey && (
-        <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-4 sm:p-5 space-y-2.5">
-          <div className="flex items-center gap-2 text-emerald-900 font-bold text-sm">
-            <AlertTriangle className="w-4 h-4 text-emerald-700" />
+        <div className="bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200 dark:border-emerald-500/35 rounded-2xl p-4 sm:p-5 space-y-2.5">
+          <div className="flex items-center gap-2 text-emerald-900 dark:text-emerald-200 font-bold text-sm">
+            <AlertTriangle className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
             <span>Save Your Owner Recovery Key (Shown Once)</span>
           </div>
-          <p className="text-xs text-emerald-800">
+          <p className="text-xs text-emerald-800 dark:text-emerald-300">
             Keep this recovery key in a safe place. If you ever forget your PIN, you can reset access offline using this key without losing any store data.
           </p>
           <div className="flex items-center gap-2">
-            <div className="flex-1 p-2.5 bg-white border border-emerald-200 rounded-xl font-mono text-sm font-bold text-center text-slate-900 select-all">
+            <div className="flex-1 p-2.5 bg-white dark:bg-[#192330] border border-emerald-200 dark:border-emerald-500/40 rounded-xl font-mono text-sm font-bold text-center text-slate-900 dark:text-slate-100 select-all">
               {generatedRecoveryKey}
             </div>
             <button
@@ -268,31 +272,33 @@ export const SecuritySettingsView: React.FC<SecuritySettingsViewProps> = ({
       {/* A. Enable / Change PIN Lock */}
       <form
         onSubmit={handleSavePin}
-        className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-3.5"
+        className={`bg-white dark:bg-[#131b24] border border-slate-200 dark:border-[#273545] rounded-2xl ${compact ? 'p-3.5 space-y-3' : 'p-4 sm:p-5 space-y-3.5'}`}
       >
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5">
-            <KeyRound className="w-4 h-4 text-emerald-700" />
-            <h4 className="text-sm font-bold text-slate-900">
+            <KeyRound className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
+            <h4 className="text-sm font-bold text-slate-900 dark:text-slate-100">
               {hasPin ? 'Change Security PIN' : 'Enable PIN Lock'}
             </h4>
           </div>
           <span
             className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full ${
-              hasPin ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'
+              hasPin
+                ? 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                : 'bg-slate-100 dark:bg-[#192330] text-slate-500 dark:text-slate-400'
             }`}
           >
             {hasPin ? 'PIN Active' : 'Not Set'}
           </span>
         </div>
 
-        <p className="text-xs text-slate-500">
+        <p className="text-xs text-slate-500 dark:text-slate-400">
           Your PIN is hashed with a cryptographic salt (PBKDF2) and is never stored in plain text.
         </p>
 
         {hasPin && (
           <div>
-            <label htmlFor="sec-cur-pin" className="block text-xs font-semibold text-slate-700 mb-1">
+            <label htmlFor="sec-cur-pin" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
               Existing PIN
             </label>
             <input
@@ -303,14 +309,14 @@ export const SecuritySettingsView: React.FC<SecuritySettingsViewProps> = ({
               value={currentPin}
               onChange={(e) => setCurrentPin(e.target.value.replace(/\D/g, ''))}
               placeholder="Enter current PIN"
-              className="w-full min-h-[44px] px-3.5 py-2 text-sm tabular-nums border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-600"
+              className="w-full min-h-[44px] px-3.5 py-2 text-sm tabular-nums bg-white dark:bg-[#192330] text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-[#273545] rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-600"
             />
           </div>
         )}
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
-            <label htmlFor="sec-new-pin" className="block text-xs font-semibold text-slate-700 mb-1">
+            <label htmlFor="sec-new-pin" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
               {hasPin ? 'New PIN (4–6 digits)' : 'Create PIN (4–6 digits)'}
             </label>
             <input
@@ -321,11 +327,11 @@ export const SecuritySettingsView: React.FC<SecuritySettingsViewProps> = ({
               value={newPin}
               onChange={(e) => setNewPin(e.target.value.replace(/\D/g, ''))}
               placeholder="e.g. 1234"
-              className="w-full min-h-[44px] px-3.5 py-2 text-sm tabular-nums border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-600"
+              className="w-full min-h-[44px] px-3.5 py-2 text-sm tabular-nums bg-white dark:bg-[#192330] text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-[#273545] rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-600"
             />
           </div>
           <div>
-            <label htmlFor="sec-confirm-pin" className="block text-xs font-semibold text-slate-700 mb-1">
+            <label htmlFor="sec-confirm-pin" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
               Confirm PIN
             </label>
             <input
@@ -336,7 +342,7 @@ export const SecuritySettingsView: React.FC<SecuritySettingsViewProps> = ({
               value={confirmPin}
               onChange={(e) => setConfirmPin(e.target.value.replace(/\D/g, ''))}
               placeholder="Re-enter PIN"
-              className="w-full min-h-[44px] px-3.5 py-2 text-sm tabular-nums border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-600"
+              className="w-full min-h-[44px] px-3.5 py-2 text-sm tabular-nums bg-white dark:bg-[#192330] text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-[#273545] rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-600"
             />
           </div>
         </div>
@@ -354,7 +360,7 @@ export const SecuritySettingsView: React.FC<SecuritySettingsViewProps> = ({
             <button
               type="button"
               onClick={() => setShowRemovePin((prev) => !prev)}
-              className="min-h-[44px] px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-xl"
+              className="min-h-[44px] px-3.5 py-2 bg-slate-100 dark:bg-[#192330] hover:bg-slate-200 dark:hover:bg-[#212e3d] text-slate-700 dark:text-slate-200 text-xs font-semibold rounded-xl"
             >
               Remove PIN
             </button>
@@ -362,8 +368,8 @@ export const SecuritySettingsView: React.FC<SecuritySettingsViewProps> = ({
         </div>
 
         {hasPin && showRemovePin && (
-          <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl space-y-2">
-            <label htmlFor="sec-rm-pin" className="block text-xs font-semibold text-rose-900">
+          <div className="p-3 bg-rose-50 dark:bg-rose-500/15 border border-rose-200 dark:border-rose-500/35 rounded-xl space-y-2">
+            <label htmlFor="sec-rm-pin" className="block text-xs font-semibold text-rose-900 dark:text-rose-200">
               Enter current PIN to disable PIN Lock
             </label>
             <div className="flex gap-2">
@@ -375,7 +381,7 @@ export const SecuritySettingsView: React.FC<SecuritySettingsViewProps> = ({
                 value={removePinInput}
                 onChange={(e) => setRemovePinInput(e.target.value.replace(/\D/g, ''))}
                 placeholder="Current PIN"
-                className="flex-1 min-h-[40px] px-3 py-1.5 text-sm bg-white border border-rose-200 rounded-lg"
+                className="flex-1 min-h-[40px] px-3 py-1.5 text-sm bg-white dark:bg-[#131b24] text-slate-900 dark:text-slate-100 border border-rose-200 dark:border-rose-500/40 rounded-lg"
               />
               <button
                 type="button"
@@ -390,17 +396,17 @@ export const SecuritySettingsView: React.FC<SecuritySettingsViewProps> = ({
       </form>
 
       {/* B. Biometric & C. App Login Protection */}
-      <div className="bg-white border border-slate-200 rounded-2xl divide-y divide-slate-100">
-        <div className="p-4 sm:p-5 flex items-center justify-between gap-4">
+      <div className="bg-white dark:bg-[#131b24] border border-slate-200 dark:border-[#273545] rounded-2xl divide-y divide-slate-100 dark:divide-[#1e2936]">
+        <div className={`${compact ? 'p-3.5' : 'p-4 sm:p-5'} flex items-center justify-between gap-4`}>
           <div className="flex items-start gap-3">
-            <div className="w-9 h-9 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center shrink-0">
+            <div className="w-9 h-9 rounded-xl bg-slate-100 dark:bg-[#192330] text-slate-700 dark:text-slate-300 flex items-center justify-center shrink-0">
               <Fingerprint className="w-5 h-5" />
             </div>
             <div>
-              <h4 className="text-sm font-bold text-slate-900">
+              <h4 className="text-sm font-bold text-slate-900 dark:text-slate-100">
                 Enable Biometric Authentication
               </h4>
-              <p className="text-xs text-slate-500 mt-0.5">
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                 {biometricCap.available
                   ? biometricCap.mode === 'android'
                     ? biometricCap.strongKeystore
@@ -419,21 +425,21 @@ export const SecuritySettingsView: React.FC<SecuritySettingsViewProps> = ({
             className={`min-h-[36px] px-3.5 py-1.5 rounded-xl text-xs font-bold border transition-colors shrink-0 ${
               security.biometricEnabled
                 ? 'bg-emerald-600 text-white border-emerald-600'
-                : 'bg-slate-100 text-slate-700 border-slate-200 hover:bg-slate-200'
+                : 'bg-slate-100 dark:bg-[#192330] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-[#273545] hover:bg-slate-200 dark:hover:bg-[#212e3d]'
             }`}
           >
             {security.biometricEnabled ? 'Enabled' : 'Enable'}
           </button>
         </div>
 
-        <div className="p-4 sm:p-5 flex items-center justify-between gap-4">
+        <div className={`${compact ? 'p-3.5' : 'p-4 sm:p-5'} flex items-center justify-between gap-4`}>
           <div className="flex items-start gap-3">
-            <div className="w-9 h-9 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center shrink-0">
+            <div className="w-9 h-9 rounded-xl bg-slate-100 dark:bg-[#192330] text-slate-700 dark:text-slate-300 flex items-center justify-center shrink-0">
               <Lock className="w-5 h-5" />
             </div>
             <div>
-              <h4 className="text-sm font-bold text-slate-900">App Login Protection (App Lock)</h4>
-              <p className="text-xs text-slate-500 mt-0.5">
+              <h4 className="text-sm font-bold text-slate-900 dark:text-slate-100">App Login Protection (App Lock)</h4>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                 Require PIN or biometric authentication when opening KhataPOS and when resuming from the background.
               </p>
             </div>
@@ -446,7 +452,7 @@ export const SecuritySettingsView: React.FC<SecuritySettingsViewProps> = ({
             className={`min-h-[36px] px-3.5 py-1.5 rounded-xl text-xs font-bold border transition-colors shrink-0 ${
               security.appLockEnabled
                 ? 'bg-emerald-600 text-white border-emerald-600'
-                : 'bg-slate-100 text-slate-700 border-slate-200 hover:bg-slate-200'
+                : 'bg-slate-100 dark:bg-[#192330] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-[#273545] hover:bg-slate-200 dark:hover:bg-[#212e3d]'
             }`}
           >
             {security.appLockEnabled ? 'On' : 'Off'}

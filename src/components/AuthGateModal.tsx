@@ -175,19 +175,19 @@ export const AuthGateModal: React.FC<AuthGateModalProps> = ({
   if (!isConfigured) {
     return (
       <div
-        className="fixed inset-0 z-[90] flex items-center justify-center bg-slate-950/65 backdrop-blur-xs p-4"
+        className="fixed inset-0 z-[90] flex items-center justify-center bg-slate-950/65 dark:bg-slate-950/80 backdrop-blur-xs p-4"
         role="dialog"
         aria-modal="true"
       >
-        <div className="w-full max-w-md bg-white rounded-2xl p-6 shadow-2xl space-y-4">
+        <div className="w-full max-w-md bg-white dark:bg-[#131b24] dark:border dark:border-[#273545] rounded-2xl p-6 shadow-2xl space-y-4">
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
+              <div className="w-10 h-10 rounded-xl bg-amber-100 dark:bg-amber-500/20 text-amber-700 dark:text-amber-300 flex items-center justify-center shrink-0">
                 <ShieldAlert className="w-5 h-5" />
               </div>
               <div>
-                <h3 className="text-base font-bold text-slate-900">Security Setup Required</h3>
-                <p className="text-xs text-slate-500 mt-0.5">Protected Customer Action</p>
+                <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">Security Setup Required</h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Protected Customer Action</p>
               </div>
             </div>
             {onCancel && (
@@ -195,14 +195,14 @@ export const AuthGateModal: React.FC<AuthGateModalProps> = ({
                 type="button"
                 onClick={onCancel}
                 aria-label="Close"
-                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-full text-slate-500 hover:bg-slate-100"
+                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-full text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-[#212e3d]"
               >
                 <X className="w-4 h-4" />
               </button>
             )}
           </div>
 
-          <p className="text-xs sm:text-sm text-slate-700 leading-relaxed bg-amber-50 border border-amber-200 rounded-xl p-3.5">
+          <p className="text-xs sm:text-sm text-slate-700 dark:text-slate-200 leading-relaxed bg-amber-50 dark:bg-amber-500/15 border border-amber-200 dark:border-amber-500/35 rounded-xl p-3.5">
             To protect customer accounts against accidental or unauthorized clearing or deletion, please configure a PIN or Biometric Lock in{' '}
             <strong>Settings &rarr; Security &amp; App Lock</strong> first.
           </p>
@@ -212,7 +212,7 @@ export const AuthGateModal: React.FC<AuthGateModalProps> = ({
               <button
                 type="button"
                 onClick={onCancel}
-                className="min-h-[44px] px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 text-sm font-semibold rounded-xl"
+                className="min-h-[44px] px-4 py-2 bg-slate-100 dark:bg-[#192330] hover:bg-slate-200 dark:hover:bg-[#212e3d] text-slate-800 dark:text-slate-100 text-sm font-semibold rounded-xl"
               >
                 Cancel
               </button>
@@ -236,21 +236,21 @@ export const AuthGateModal: React.FC<AuthGateModalProps> = ({
     <div
       className={`fixed inset-0 z-[90] flex items-center justify-center p-4 ${
         mode === 'app-lock'
-          ? 'bg-emerald-900/95 backdrop-blur-md'
-          : 'bg-slate-950/65 backdrop-blur-xs'
+          ? 'bg-emerald-900/95 dark:bg-[#07120e]/95 backdrop-blur-md'
+          : 'bg-slate-950/65 dark:bg-slate-950/80 backdrop-blur-xs'
       }`}
       role="dialog"
       aria-modal="true"
     >
-      <div className="w-full max-w-sm bg-white rounded-2xl p-6 shadow-2xl space-y-4">
+      <div className="w-full max-w-sm bg-white dark:bg-[#131b24] dark:border dark:border-[#273545] rounded-2xl p-6 shadow-2xl space-y-4">
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+            <div className="w-10 h-10 rounded-xl bg-emerald-100 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-400 flex items-center justify-center shrink-0">
               <Lock className="w-5 h-5" />
             </div>
             <div>
-              <h3 className="text-base font-bold text-slate-900">{title}</h3>
-              <p className="text-xs text-slate-500 mt-0.5">{subtitle}</p>
+              <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">{title}</h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">{subtitle}</p>
             </div>
           </div>
           {mode === 'action-verify' && onCancel && (
@@ -258,7 +258,7 @@ export const AuthGateModal: React.FC<AuthGateModalProps> = ({
               type="button"
               onClick={onCancel}
               aria-label="Cancel verification"
-              className="min-h-[40px] min-w-[40px] -mr-2 -mt-1 flex items-center justify-center rounded-full text-slate-500 hover:bg-slate-100"
+              className="min-h-[40px] min-w-[40px] -mr-2 -mt-1 flex items-center justify-center rounded-full text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-[#212e3d]"
             >
               <X className="w-4 h-4" />
             </button>
@@ -266,21 +266,21 @@ export const AuthGateModal: React.FC<AuthGateModalProps> = ({
         </div>
 
         {errorMsg && (
-          <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs font-semibold text-rose-700">
+          <div className="p-3 bg-rose-50 dark:bg-rose-500/15 border border-rose-200 dark:border-rose-500/35 rounded-xl text-xs font-semibold text-rose-700 dark:text-rose-300">
             {errorMsg}
           </div>
         )}
 
         {issuedRecoveryKey ? (
           <div className="space-y-3">
-            <div className="p-3.5 bg-emerald-50 border border-emerald-200 rounded-xl space-y-1.5">
-              <p className="text-xs font-bold text-emerald-900">
+            <div className="p-3.5 bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200 dark:border-emerald-500/35 rounded-xl space-y-1.5">
+              <p className="text-xs font-bold text-emerald-900 dark:text-emerald-200">
                 PIN Reset Complete · Save Your New Recovery Key
               </p>
-              <div className="p-2.5 bg-white border border-emerald-200 rounded-lg font-mono text-sm font-bold text-center text-slate-900 select-all">
+              <div className="p-2.5 bg-white dark:bg-[#0e151d] border border-emerald-200 dark:border-emerald-500/35 rounded-lg font-mono text-sm font-bold text-center text-slate-900 dark:text-slate-100 select-all">
                 {issuedRecoveryKey}
               </div>
-              <p className="text-[11px] text-emerald-800">
+              <p className="text-[11px] text-emerald-800 dark:text-emerald-300">
                 Write this key down safely. It is shown once and lets you reset your PIN if forgotten.
               </p>
             </div>
@@ -299,7 +299,7 @@ export const AuthGateModal: React.FC<AuthGateModalProps> = ({
         ) : recoveryMode ? (
           <form onSubmit={handleRecoverPin} className="space-y-3">
             <div>
-              <label htmlFor="sec-rec-key" className="block text-xs font-semibold text-slate-700 mb-1">
+              <label htmlFor="sec-rec-key" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                 Owner Recovery Key
               </label>
               <input
@@ -308,11 +308,11 @@ export const AuthGateModal: React.FC<AuthGateModalProps> = ({
                 value={recoveryInput}
                 onChange={(e) => setRecoveryInput(e.target.value)}
                 placeholder="KP-XXXX-XXXX"
-                className="w-full min-h-[44px] px-3.5 py-2 text-sm font-mono uppercase border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                className="w-full min-h-[44px] px-3.5 py-2 text-sm font-mono uppercase bg-white dark:bg-[#192330] text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-[#273545] rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-600"
               />
             </div>
             <div>
-              <label htmlFor="sec-rec-pin" className="block text-xs font-semibold text-slate-700 mb-1">
+              <label htmlFor="sec-rec-pin" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                 New 4–6 Digit PIN
               </label>
               <input
@@ -322,11 +322,11 @@ export const AuthGateModal: React.FC<AuthGateModalProps> = ({
                 maxLength={6}
                 value={newPinInput}
                 onChange={(e) => setNewPinInput(e.target.value.replace(/\D/g, ''))}
-                className="w-full min-h-[44px] px-3.5 py-2 text-sm tabular-nums border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                className="w-full min-h-[44px] px-3.5 py-2 text-sm tabular-nums bg-white dark:bg-[#192330] text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-[#273545] rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-600"
               />
             </div>
             <div>
-              <label htmlFor="sec-rec-pin2" className="block text-xs font-semibold text-slate-700 mb-1">
+              <label htmlFor="sec-rec-pin2" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                 Confirm New PIN
               </label>
               <input
@@ -336,7 +336,7 @@ export const AuthGateModal: React.FC<AuthGateModalProps> = ({
                 maxLength={6}
                 value={confirmPinInput}
                 onChange={(e) => setConfirmPinInput(e.target.value.replace(/\D/g, ''))}
-                className="w-full min-h-[44px] px-3.5 py-2 text-sm tabular-nums border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                className="w-full min-h-[44px] px-3.5 py-2 text-sm tabular-nums bg-white dark:bg-[#192330] text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-[#273545] rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-600"
               />
             </div>
             <div className="grid grid-cols-2 gap-2">
@@ -346,7 +346,7 @@ export const AuthGateModal: React.FC<AuthGateModalProps> = ({
                   setRecoveryMode(false);
                   setErrorMsg('');
                 }}
-                className="min-h-[42px] bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold rounded-xl"
+                className="min-h-[42px] bg-slate-100 dark:bg-[#192330] hover:bg-slate-200 dark:hover:bg-[#212e3d] text-slate-800 dark:text-slate-100 text-xs font-semibold rounded-xl"
               >
                 Back to PIN
               </button>
@@ -366,7 +366,7 @@ export const AuthGateModal: React.FC<AuthGateModalProps> = ({
                 type="button"
                 disabled={busy || lockSeconds > 0}
                 onClick={tryBiometricAuth}
-                className="w-full min-h-[46px] px-4 py-2.5 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 text-sm font-bold rounded-xl flex items-center justify-center gap-2 transition-colors disabled:opacity-50"
+                className="w-full min-h-[46px] px-4 py-2.5 bg-emerald-50 dark:bg-emerald-500/15 hover:bg-emerald-100 dark:hover:bg-emerald-500/25 border border-emerald-200 dark:border-emerald-500/35 text-emerald-800 dark:text-emerald-300 text-sm font-bold rounded-xl flex items-center justify-center gap-2 transition-colors disabled:opacity-50"
               >
                 <Fingerprint className="w-5 h-5" />
                 <span>{busy ? 'Waiting for Biometric...' : 'Verify with Biometric'}</span>
@@ -376,7 +376,7 @@ export const AuthGateModal: React.FC<AuthGateModalProps> = ({
             {hasPin && (
               <form onSubmit={handlePinSubmit} className="space-y-3">
                 <div>
-                  <label htmlFor="auth-pin-input" className="block text-xs font-semibold text-slate-600 mb-1">
+                  <label htmlFor="auth-pin-input" className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
                     Enter Security PIN
                   </label>
                   <input
@@ -389,14 +389,14 @@ export const AuthGateModal: React.FC<AuthGateModalProps> = ({
                     onChange={(e) => setPinInput(e.target.value.replace(/\D/g, ''))}
                     placeholder="4–6 digit PIN"
                     autoFocus={!hasBiometric}
-                    className="w-full min-h-[46px] px-3.5 py-2 text-lg font-bold tracking-[0.3em] text-center tabular-nums border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                    className="w-full min-h-[46px] px-3.5 py-2 text-lg font-bold tracking-[0.3em] text-center tabular-nums bg-white dark:bg-[#192330] text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-[#273545] rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-600"
                   />
                 </div>
 
                 <button
                   type="submit"
                   disabled={busy || lockSeconds > 0}
-                  className="w-full min-h-[46px] bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-sm font-bold rounded-xl flex items-center justify-center gap-2 transition-colors"
+                  className="w-full min-h-[46px] bg-slate-900 dark:bg-emerald-600 hover:bg-slate-800 dark:hover:bg-emerald-700 disabled:opacity-50 text-white text-sm font-bold rounded-xl flex items-center justify-center gap-2 transition-colors"
                 >
                   <KeyRound className="w-4 h-4" />
                   <span>
@@ -414,7 +414,7 @@ export const AuthGateModal: React.FC<AuthGateModalProps> = ({
                     setRecoveryMode(true);
                     setErrorMsg('');
                   }}
-                  className="text-xs font-semibold text-slate-500 hover:text-slate-800 underline underline-offset-4"
+                  className="text-xs font-semibold text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 underline underline-offset-4"
                 >
                   Forgot PIN? Use Owner Recovery Key
                 </button>

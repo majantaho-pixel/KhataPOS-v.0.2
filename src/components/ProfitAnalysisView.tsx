@@ -24,6 +24,7 @@ interface ProfitAnalysisViewProps {
     periodName?: string
   ) => { ok: boolean; error?: string } | void;
   onNotify?: (msg: string) => void;
+  compact?: boolean;
 }
 
 interface AggregatedItemStat {
@@ -46,6 +47,7 @@ export const ProfitAnalysisView: React.FC<ProfitAnalysisViewProps> = ({
   activeProfitPeriodId: propActiveId,
   onStartNewProfitPeriod,
   onNotify,
+  compact = false,
 }) => {
   const [periodFilter, setPeriodFilter] = useState<ProfitTimeFilter>('monthly');
   const [scopeMode, setScopeMode] = useState<'current' | 'overall'>('current');
@@ -231,22 +233,22 @@ export const ProfitAnalysisView: React.FC<ProfitAnalysisViewProps> = ({
   }, [selectedHistoryPeriod, bills, products]);
 
   return (
-    <div className="space-y-5">
+    <div className={compact ? 'space-y-3.5' : 'space-y-5'}>
       {/* Profit Cycle Control Bar */}
-      <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-3">
+      <div className={`bg-white dark:bg-[#131b24] border border-slate-200 dark:border-[#273545] rounded-2xl ${compact ? 'p-3.5 space-y-2.5' : 'p-4 space-y-3'}`}>
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <div className="text-[11px] font-bold uppercase tracking-wide text-emerald-700">
+            <div className="text-[11px] font-bold uppercase tracking-wide text-emerald-700 dark:text-emerald-400">
               {scopeMode === 'current'
                 ? 'Active Profit Period'
                 : 'Overall Multi-Period View'}
             </div>
-            <h3 className="text-base font-bold text-slate-900 mt-0.5">
+            <h3 className="text-base font-bold text-slate-900 dark:text-slate-100 mt-0.5">
               {scopeMode === 'current'
                 ? activePeriod?.name || 'Profit Period 1'
                 : 'All-Time Overall Profit'}
             </h3>
-            <p className="text-xs text-slate-500 mt-0.5">
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
               {scopeMode === 'current' && activePeriod
                 ? `Started ${formatPakistanShortDate(activePeriod.startAt)} · Ongoing`
                 : `Combines ${profitPeriods.length} profit ${profitPeriods.length === 1 ? 'period' : 'periods'} from store start`}
@@ -260,9 +262,9 @@ export const ProfitAnalysisView: React.FC<ProfitAnalysisViewProps> = ({
                 setSelectedHistoryPeriod(historicalPeriods[0] || null);
                 setHistoryModalOpen(true);
               }}
-              className="min-h-[38px] px-3 py-1.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700 flex items-center gap-1.5"
+              className="min-h-[38px] px-3 py-1.5 rounded-xl bg-white dark:bg-[#192330] border border-slate-200 dark:border-[#273545] hover:bg-slate-50 dark:hover:bg-[#212e3d] text-xs font-semibold text-slate-700 dark:text-slate-200 flex items-center gap-1.5"
             >
-              <History className="w-3.5 h-3.5 text-slate-500" />
+              <History className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
               <span>Previous Periods ({historicalPeriods.length})</span>
             </button>
             {onStartNewProfitPeriod && (
@@ -283,15 +285,15 @@ export const ProfitAnalysisView: React.FC<ProfitAnalysisViewProps> = ({
         </div>
 
         {/* Scope Toggle + Current vs Historical vs Overall breakdown */}
-        <div className="pt-3 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="inline-flex p-1 bg-slate-100 rounded-xl w-full sm:w-auto">
+        <div className="pt-3 border-t border-slate-100 dark:border-[#1e2936] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="inline-flex p-1 bg-slate-100 dark:bg-[#192330] rounded-xl w-full sm:w-auto">
             <button
               type="button"
               onClick={() => setScopeMode('current')}
               className={`flex-1 sm:flex-initial min-h-[34px] px-3 py-1 rounded-lg text-xs font-semibold transition-all ${
                 scopeMode === 'current'
-                  ? 'bg-white text-slate-900 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
+                  ? 'bg-white dark:bg-[#243242] text-slate-900 dark:text-slate-100 shadow-xs'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
               }`}
             >
               Current Period
@@ -301,8 +303,8 @@ export const ProfitAnalysisView: React.FC<ProfitAnalysisViewProps> = ({
               onClick={() => setScopeMode('overall')}
               className={`flex-1 sm:flex-initial min-h-[34px] px-3 py-1 rounded-lg text-xs font-semibold transition-all ${
                 scopeMode === 'overall'
-                  ? 'bg-white text-slate-900 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
+                  ? 'bg-white dark:bg-[#243242] text-slate-900 dark:text-slate-100 shadow-xs'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
               }`}
             >
               All-Time Overall
@@ -310,21 +312,21 @@ export const ProfitAnalysisView: React.FC<ProfitAnalysisViewProps> = ({
           </div>
 
           <div className="grid grid-cols-3 gap-2 text-[11px] tabular-nums">
-            <div className="px-2.5 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200">
-              <span className="block text-emerald-700 font-medium">Current Period</span>
-              <span className="font-bold text-emerald-900">
+            <div className="px-2.5 py-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200 dark:border-emerald-500/35">
+              <span className="block text-emerald-700 dark:text-emerald-400 font-medium">Current Period</span>
+              <span className="font-bold text-emerald-900 dark:text-emerald-200">
                 Rs. {cycleBreakdown.currentOverall.profit.toLocaleString()}
               </span>
             </div>
-            <div className="px-2.5 py-1.5 rounded-xl bg-slate-50 border border-slate-200">
-              <span className="block text-slate-500 font-medium">Previous Closed</span>
-              <span className="font-bold text-slate-800">
+            <div className="px-2.5 py-1.5 rounded-xl bg-slate-50 dark:bg-[#192330] border border-slate-200 dark:border-[#273545]">
+              <span className="block text-slate-500 dark:text-slate-400 font-medium">Previous Closed</span>
+              <span className="font-bold text-slate-800 dark:text-slate-200">
                 Rs. {cycleBreakdown.historicalProfit.toLocaleString()}
               </span>
             </div>
-            <div className="px-2.5 py-1.5 rounded-xl bg-slate-50 border border-slate-200">
-              <span className="block text-slate-500 font-medium">All-Time Total</span>
-              <span className="font-bold text-slate-900">
+            <div className="px-2.5 py-1.5 rounded-xl bg-slate-50 dark:bg-[#192330] border border-slate-200 dark:border-[#273545]">
+              <span className="block text-slate-500 dark:text-slate-400 font-medium">All-Time Total</span>
+              <span className="font-bold text-slate-900 dark:text-slate-100">
                 Rs. {cycleBreakdown.overallAllTime.profit.toLocaleString()}
               </span>
             </div>
@@ -334,7 +336,7 @@ export const ProfitAnalysisView: React.FC<ProfitAnalysisViewProps> = ({
 
       {/* Segmented Time Filter (Asia/Karachi rolling windows) */}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-1 p-1 bg-slate-200/70 rounded-xl w-full sm:w-auto sm:inline-flex overflow-x-auto">
+        <div className="flex items-center gap-1 p-1 bg-slate-200/70 dark:bg-[#192330] dark:border dark:border-[#273545] rounded-xl w-full sm:w-auto sm:inline-flex overflow-x-auto">
           {(
             [
               { id: 'daily', label: 'Daily' },
@@ -349,8 +351,8 @@ export const ProfitAnalysisView: React.FC<ProfitAnalysisViewProps> = ({
               onClick={() => setPeriodFilter(tab.id)}
               className={`flex-1 sm:flex-initial min-h-[38px] px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-all whitespace-nowrap ${
                 periodFilter === tab.id
-                  ? 'bg-white text-slate-900 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
+                  ? 'bg-white dark:bg-[#243242] text-slate-900 dark:text-slate-100 shadow-xs'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
               }`}
             >
               {tab.label}
@@ -358,53 +360,53 @@ export const ProfitAnalysisView: React.FC<ProfitAnalysisViewProps> = ({
           ))}
         </div>
         {periodFilter === 'monthly' && (
-          <span className="text-[11px] text-slate-500 font-medium">
+          <span className="text-[11px] text-slate-500 dark:text-slate-400 font-medium">
             Rolling 30-day window (Pakistan Time)
           </span>
         )}
       </div>
 
       {/* Profit Summary Card */}
-      <div className="bg-white border border-slate-200 rounded-2xl p-5">
+      <div className={`bg-white dark:bg-[#131b24] border border-slate-200 dark:border-[#273545] rounded-2xl ${compact ? 'p-3.5' : 'p-5'}`}>
         <div className="flex items-center justify-between gap-2">
-          <span className="text-xs font-semibold text-slate-500">
+          <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
             Net Profit ({periodLabel})
           </span>
-          <span className="text-xs font-semibold text-slate-500 tabular-nums">
+          <span className="text-xs font-semibold text-slate-500 dark:text-slate-400 tabular-nums">
             {summaryStats.billCount} completed {summaryStats.billCount === 1 ? 'bill' : 'bills'}
           </span>
         </div>
 
         <div
           className={`text-3xl font-extrabold tabular-nums mt-2 ${
-            summaryStats.profit >= 0 ? 'text-emerald-700' : 'text-rose-600'
+            summaryStats.profit >= 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'
           }`}
         >
           Rs. {summaryStats.profit.toLocaleString()}
         </div>
 
-        <div className="mt-4 pt-4 border-t border-slate-100 grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+        <div className="mt-4 pt-4 border-t border-slate-100 dark:border-[#1e2936] grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
           <div>
-            <span className="block text-slate-400">Total Sales</span>
-            <span className="text-sm font-bold text-slate-900 tabular-nums">
+            <span className="block text-slate-400 dark:text-slate-500">Total Sales</span>
+            <span className="text-sm font-bold text-slate-900 dark:text-slate-100 tabular-nums">
               Rs. {summaryStats.revenue.toLocaleString()}
             </span>
           </div>
           <div>
-            <span className="block text-slate-400">Total Product Cost</span>
-            <span className="text-sm font-bold text-slate-700 tabular-nums">
+            <span className="block text-slate-400 dark:text-slate-500">Total Product Cost</span>
+            <span className="text-sm font-bold text-slate-700 dark:text-slate-300 tabular-nums">
               Rs. {summaryStats.cost.toLocaleString()}
             </span>
           </div>
           <div>
-            <span className="block text-slate-400">Profit Margin</span>
-            <span className="text-sm font-bold text-emerald-700 tabular-nums">
+            <span className="block text-slate-400 dark:text-slate-500">Profit Margin</span>
+            <span className="text-sm font-bold text-emerald-700 dark:text-emerald-400 tabular-nums">
               {summaryStats.marginPct.toFixed(1)}%
             </span>
           </div>
           <div>
-            <span className="block text-slate-400">Completed Bills</span>
-            <span className="text-sm font-bold text-slate-900 tabular-nums">
+            <span className="block text-slate-400 dark:text-slate-500">Completed Bills</span>
+            <span className="text-sm font-bold text-slate-900 dark:text-slate-100 tabular-nums">
               {summaryStats.billCount}
             </span>
           </div>
@@ -412,42 +414,42 @@ export const ProfitAnalysisView: React.FC<ProfitAnalysisViewProps> = ({
       </div>
 
       {/* Top-Selling Items by Profit Margin */}
-      <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5">
-        <div className="mb-4">
-          <h3 className="text-base font-bold text-slate-900">
+      <div className={`bg-white dark:bg-[#131b24] border border-slate-200 dark:border-[#273545] rounded-2xl ${compact ? 'p-3.5' : 'p-4 sm:p-5'}`}>
+        <div className={compact ? 'mb-2.5' : 'mb-4'}>
+          <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
             Top-Selling Items by Profit Margin
           </h3>
-          <p className="text-xs text-slate-500">
+          <p className="text-xs text-slate-500 dark:text-slate-400">
             Ranked by profit margin percentage for {periodLabel.toLowerCase()} (using sale-time FIFO cost snapshots)
           </p>
         </div>
 
         {topMarginItems.length === 0 ? (
-          <div className="py-8 text-center text-sm text-slate-500">
+          <div className="py-8 text-center text-sm text-slate-500 dark:text-slate-400">
             No sales recorded in this period yet. Profit analysis updates automatically after your bills.
           </div>
         ) : (
-          <div className="divide-y divide-slate-100">
+          <div className="divide-y divide-slate-100 dark:divide-[#1e2936]">
             {topMarginItems.map((item, idx) => {
               const isTop = idx < 3;
               return (
                 <div
                   key={item.key}
-                  className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                  className={`${compact ? 'py-2' : 'py-3.5'} flex flex-col sm:flex-row sm:items-center justify-between gap-2`}
                 >
                   <div className="flex items-start gap-3 min-w-0">
                     <span
                       className={`w-7 h-7 rounded-lg flex items-center justify-center text-xs font-extrabold tabular-nums shrink-0 ${
-                        isTop ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-600'
+                        isTop ? 'bg-emerald-600 text-white' : 'bg-slate-100 dark:bg-[#192330] text-slate-600 dark:text-slate-300'
                       }`}
                     >
                       {String(idx + 1).padStart(2, '0')}
                     </span>
                     <div className="min-w-0">
-                      <div className="font-bold text-sm text-slate-900 truncate">
+                      <div className="font-bold text-sm text-slate-900 dark:text-slate-100 truncate">
                         {item.name}
                       </div>
-                      <div className="text-xs text-slate-500 tabular-nums mt-0.5">
+                      <div className="text-xs text-slate-500 dark:text-slate-400 tabular-nums mt-0.5">
                         {item.unitLabel} <span aria-hidden="true">·</span> Qty Sold:{' '}
                         {item.isLoose
                           ? formatWeight(item.qtySold)
@@ -459,16 +461,16 @@ export const ProfitAnalysisView: React.FC<ProfitAnalysisViewProps> = ({
 
                   <div className="flex items-center justify-between sm:justify-end gap-5 pl-10 sm:pl-0 shrink-0 tabular-nums">
                     <div className="text-left sm:text-right">
-                      <span className="block text-[11px] text-slate-400">Profit Earned</span>
-                      <span className="text-sm font-extrabold text-emerald-700">
+                      <span className="block text-[11px] text-slate-400 dark:text-slate-500">Profit Earned</span>
+                      <span className="text-sm font-extrabold text-emerald-700 dark:text-emerald-400">
                         Rs. {item.profit.toLocaleString()}
                       </span>
                     </div>
                     <div className="text-right min-w-[68px]">
-                      <span className="block text-[11px] text-slate-400">Margin</span>
+                      <span className="block text-[11px] text-slate-400 dark:text-slate-500">Margin</span>
                       <span
                         className={`text-sm font-extrabold ${
-                          isTop ? 'text-emerald-700' : 'text-slate-900'
+                          isTop ? 'text-emerald-700 dark:text-emerald-400' : 'text-slate-900 dark:text-slate-100'
                         }`}
                       >
                         {item.marginPct.toFixed(1)}%
@@ -485,23 +487,23 @@ export const ProfitAnalysisView: React.FC<ProfitAnalysisViewProps> = ({
       {/* Start New Profit Period Modal */}
       {startModalOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/50 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/50 dark:bg-slate-950/75 backdrop-blur-xs"
           onClick={() => setStartModalOpen(false)}
           role="dialog"
           aria-modal="true"
         >
           <div
-            className="w-full sm:max-w-md bg-white rounded-t-3xl sm:rounded-2xl p-5 sm:p-6 shadow-2xl space-y-4"
+            className="w-full sm:max-w-md bg-white dark:bg-[#131b24] dark:border dark:border-[#273545] rounded-t-3xl sm:rounded-2xl p-5 sm:p-6 shadow-2xl space-y-4"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center">
+                <div className="w-9 h-9 rounded-xl bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 flex items-center justify-center">
                   <Calendar className="w-4 h-4" />
                 </div>
                 <div>
-                  <h3 className="text-base font-bold text-slate-900">Start New Profit Period</h3>
-                  <p className="text-xs text-slate-500">
+                  <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">Start New Profit Period</h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
                     Closes &amp; archives "{activePeriod?.name || 'Current Period'}"
                   </p>
                 </div>
@@ -510,18 +512,18 @@ export const ProfitAnalysisView: React.FC<ProfitAnalysisViewProps> = ({
                 type="button"
                 onClick={() => setStartModalOpen(false)}
                 aria-label="Close"
-                className="min-h-[40px] min-w-[40px] rounded-full flex items-center justify-center text-slate-500 hover:bg-slate-100"
+                className="min-h-[40px] min-w-[40px] rounded-full flex items-center justify-center text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-[#192330]"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-600 leading-relaxed">
+            <div className="p-3 bg-slate-50 dark:bg-[#192330] border border-slate-200 dark:border-[#273545] rounded-xl text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
               Your previous profit period summary and all past sales/costs stay safely archived. Inventory, remaining FIFO batches, and customer Khata ledgers remain untouched.
             </div>
 
             {periodFormError && (
-              <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs font-semibold text-rose-700">
+              <div className="p-3 bg-rose-50 dark:bg-rose-500/15 border border-rose-200 dark:border-rose-500/35 rounded-xl text-xs font-semibold text-rose-700 dark:text-rose-300">
                 {periodFormError}
               </div>
             )}
@@ -530,7 +532,7 @@ export const ProfitAnalysisView: React.FC<ProfitAnalysisViewProps> = ({
               <div>
                 <label
                   htmlFor="new-period-date"
-                  className="block text-xs font-semibold text-slate-700 mb-1"
+                  className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1"
                 >
                   Start Date (Pakistan Time)
                 </label>
@@ -540,14 +542,14 @@ export const ProfitAnalysisView: React.FC<ProfitAnalysisViewProps> = ({
                   required
                   value={newPeriodDate}
                   onChange={(e) => setNewPeriodDate(e.target.value)}
-                  className="w-full min-h-[44px] px-3.5 py-2 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                  className="w-full min-h-[44px] px-3.5 py-2 text-sm bg-white dark:bg-[#192330] text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-[#273545] rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-600"
                 />
               </div>
 
               <div>
                 <label
                   htmlFor="new-period-name"
-                  className="block text-xs font-semibold text-slate-700 mb-1"
+                  className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1"
                 >
                   Period Label (Optional)
                 </label>
@@ -557,7 +559,7 @@ export const ProfitAnalysisView: React.FC<ProfitAnalysisViewProps> = ({
                   value={newPeriodName}
                   onChange={(e) => setNewPeriodName(e.target.value)}
                   placeholder={`e.g. Profit Period ${profitPeriods.length + 1}`}
-                  className="w-full min-h-[44px] px-3.5 py-2 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                  className="w-full min-h-[44px] px-3.5 py-2 text-sm bg-white dark:bg-[#192330] text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-[#273545] rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-600"
                 />
               </div>
 
@@ -565,7 +567,7 @@ export const ProfitAnalysisView: React.FC<ProfitAnalysisViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setStartModalOpen(false)}
-                  className="min-h-[44px] px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold rounded-xl"
+                  className="min-h-[44px] px-4 py-2 bg-slate-100 dark:bg-[#192330] hover:bg-slate-200 dark:hover:bg-[#212e3d] text-slate-800 dark:text-slate-200 text-xs font-semibold rounded-xl"
                 >
                   Cancel
                 </button>
@@ -584,21 +586,21 @@ export const ProfitAnalysisView: React.FC<ProfitAnalysisViewProps> = ({
       {/* Previous Profit Periods / History Modal */}
       {historyModalOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/50 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/50 dark:bg-slate-950/75 backdrop-blur-xs"
           onClick={() => setHistoryModalOpen(false)}
           role="dialog"
           aria-modal="true"
         >
           <div
-            className="w-full sm:max-w-lg bg-white rounded-t-3xl sm:rounded-2xl p-5 sm:p-6 shadow-2xl max-h-[90dvh] overflow-y-auto space-y-4"
+            className="w-full sm:max-w-lg bg-white dark:bg-[#131b24] dark:border dark:border-[#273545] rounded-t-3xl sm:rounded-2xl p-5 sm:p-6 shadow-2xl max-h-[90dvh] overflow-y-auto space-y-4"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between gap-2">
               <div>
-                <h3 className="text-base font-bold text-slate-900">
+                <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
                   Previous Profit Periods
                 </h3>
-                <p className="text-xs text-slate-500">
+                <p className="text-xs text-slate-500 dark:text-slate-400">
                   Archived profit cycles and overall business comparison
                 </p>
               </div>
@@ -606,14 +608,14 @@ export const ProfitAnalysisView: React.FC<ProfitAnalysisViewProps> = ({
                 type="button"
                 onClick={() => setHistoryModalOpen(false)}
                 aria-label="Close"
-                className="min-h-[40px] min-w-[40px] rounded-full flex items-center justify-center text-slate-500 hover:bg-slate-100"
+                className="min-h-[40px] min-w-[40px] rounded-full flex items-center justify-center text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-[#192330]"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
             {historicalPeriods.length === 0 ? (
-              <div className="p-6 bg-slate-50 border border-slate-200 rounded-2xl text-center text-xs text-slate-500">
+              <div className="p-6 bg-slate-50 dark:bg-[#192330] border border-slate-200 dark:border-[#273545] rounded-2xl text-center text-xs text-slate-500 dark:text-slate-400">
                 No previous profit periods archived yet. Use "Start New Profit Period" whenever you want to close this cycle and start a fresh one.
               </div>
             ) : (
@@ -633,21 +635,21 @@ export const ProfitAnalysisView: React.FC<ProfitAnalysisViewProps> = ({
                       onClick={() => setSelectedHistoryPeriod(hp)}
                       className={`w-full text-left p-3.5 rounded-2xl border transition-all ${
                         selected
-                          ? 'bg-emerald-50/70 border-emerald-400'
-                          : 'bg-white border-slate-200 hover:bg-slate-50'
+                          ? 'bg-emerald-50/70 dark:bg-emerald-500/15 border-emerald-400 dark:border-emerald-500/60'
+                          : 'bg-white dark:bg-[#192330] border-slate-200 dark:border-[#273545] hover:bg-slate-50 dark:hover:bg-[#212e3d]'
                       }`}
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <span className="font-bold text-sm text-slate-900">{hp.name}</span>
+                        <span className="font-bold text-sm text-slate-900 dark:text-slate-100">{hp.name}</span>
                         <span
                           className={`text-sm font-extrabold tabular-nums ${
-                            s.profit >= 0 ? 'text-emerald-700' : 'text-rose-600'
+                            s.profit >= 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'
                           }`}
                         >
                           Rs. {s.profit.toLocaleString()}
                         </span>
                       </div>
-                      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 mt-1 tabular-nums">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400 mt-1 tabular-nums">
                         <span>
                           {formatPakistanShortDate(hp.startAt)} &rarr;{' '}
                           {hp.endAt ? formatPakistanShortDate(hp.endAt) : 'Closed'}
@@ -662,32 +664,32 @@ export const ProfitAnalysisView: React.FC<ProfitAnalysisViewProps> = ({
                 })}
 
                 {selectedHistoryPeriod && selectedHistorySummary && (
-                  <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-2xl space-y-2 text-xs">
-                    <div className="font-bold text-slate-900">
+                  <div className="p-3.5 bg-slate-50 dark:bg-[#192330] border border-slate-200 dark:border-[#273545] rounded-2xl space-y-2 text-xs">
+                    <div className="font-bold text-slate-900 dark:text-slate-100">
                       Snapshot: {selectedHistoryPeriod.name}
                     </div>
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 tabular-nums">
                       <div>
-                        <span className="block text-slate-400">Sales</span>
-                        <span className="font-bold text-slate-900">
+                        <span className="block text-slate-400 dark:text-slate-500">Sales</span>
+                        <span className="font-bold text-slate-900 dark:text-slate-100">
                           Rs. {selectedHistorySummary.revenue.toLocaleString()}
                         </span>
                       </div>
                       <div>
-                        <span className="block text-slate-400">Product Cost</span>
-                        <span className="font-bold text-slate-700">
+                        <span className="block text-slate-400 dark:text-slate-500">Product Cost</span>
+                        <span className="font-bold text-slate-700 dark:text-slate-300">
                           Rs. {selectedHistorySummary.cost.toLocaleString()}
                         </span>
                       </div>
                       <div>
-                        <span className="block text-slate-400">Net Profit</span>
-                        <span className="font-bold text-emerald-700">
+                        <span className="block text-slate-400 dark:text-slate-500">Net Profit</span>
+                        <span className="font-bold text-emerald-700 dark:text-emerald-400">
                           Rs. {selectedHistorySummary.profit.toLocaleString()}
                         </span>
                       </div>
                       <div>
-                        <span className="block text-slate-400">Margin</span>
-                        <span className="font-bold text-slate-900">
+                        <span className="block text-slate-400 dark:text-slate-500">Margin</span>
+                        <span className="font-bold text-slate-900 dark:text-slate-100">
                           {selectedHistorySummary.marginPct.toFixed(1)}%
                         </span>
                       </div>
@@ -700,7 +702,7 @@ export const ProfitAnalysisView: React.FC<ProfitAnalysisViewProps> = ({
             <button
               type="button"
               onClick={() => setHistoryModalOpen(false)}
-              className="w-full min-h-[42px] bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-xl"
+              className="w-full min-h-[42px] bg-slate-900 dark:bg-slate-700 hover:bg-slate-800 dark:hover:bg-slate-600 text-white text-xs font-bold rounded-xl"
             >
               Done
             </button>
