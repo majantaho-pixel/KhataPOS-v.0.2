@@ -2109,20 +2109,27 @@ export default function App() {
           <nav className="hidden md:flex items-center gap-6" aria-label="Primary navigation">
             {navItems.map((item) => {
               const active = activeTab === item.id;
+              const isKhataActive = active && item.id === 'khata';
               return (
                 <button
                   key={item.id}
                   type="button"
                   onClick={() => handleSelectNavTab(item.id)}
                   className={`relative py-2 text-sm font-semibold whitespace-nowrap shrink-0 transition-colors ${
-                    active
-                      ? 'text-emerald-700 dark:text-emerald-400'
-                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+                    isKhataActive
+                      ? 'text-[#43B879]'
+                      : active
+                        ? 'text-emerald-700 dark:text-emerald-400'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                   }`}
                 >
                   {item.label}
                   {active && (
-                    <span className="absolute inset-x-0 -bottom-[11px] h-0.5 bg-emerald-600 dark:bg-emerald-400 rounded-full" />
+                    <span
+                      className={`absolute inset-x-0 -bottom-[11px] h-0.5 rounded-full ${
+                        isKhataActive ? 'bg-[#43B879]' : 'bg-emerald-600 dark:bg-emerald-400'
+                      }`}
+                    />
                   )}
                 </button>
               );
@@ -2155,7 +2162,9 @@ export default function App() {
                   ? 'bg-blue-50 dark:bg-blue-500/15 text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-500/35'
                   : offline
                     ? 'bg-amber-50 dark:bg-amber-500/15 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-500/35'
-                    : 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/35'
+                    : activeTab === 'khata'
+                      ? 'bg-[#F0F9F3] dark:bg-[#43B879]/15 text-[#43B879] border-[#43B879]/25 dark:border-[#43B879]/35'
+                      : 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/35'
               }`}
             >
               {isSyncing ? (
@@ -2595,15 +2604,18 @@ export default function App() {
       >
         {navItems.map((item) => {
           const active = activeTab === item.id;
+          const isKhataActive = active && item.id === 'khata';
           return (
             <button
               key={item.id}
               type="button"
               onClick={() => handleSelectNavTab(item.id)}
               className={`min-h-[48px] flex flex-col items-center justify-center gap-1 text-[11px] font-semibold transition-colors ${
-                active
-                  ? 'text-emerald-700 dark:text-emerald-400'
-                  : 'text-slate-500 dark:text-slate-400'
+                isKhataActive
+                  ? 'text-[#43B879]'
+                  : active
+                    ? 'text-emerald-700 dark:text-emerald-400'
+                    : 'text-slate-500 dark:text-slate-400'
               }`}
             >
               {item.icon}

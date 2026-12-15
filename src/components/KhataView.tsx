@@ -380,16 +380,22 @@ export const KhataView: React.FC<KhataViewProps> = ({
     return 'text-slate-600 dark:text-slate-300';
   };
 
+  const khataListBalanceToneClass = (status: 'CREDIT' | 'DEBIT' | 'ZERO') => {
+    if (status === 'CREDIT') return 'text-[#43B879]';
+    if (status === 'DEBIT') return 'text-[#D94350]';
+    return 'text-slate-600 dark:text-slate-300';
+  };
+
   return (
     <div className={compact ? 'space-y-3' : 'space-y-4'}>
-      <div className={`bg-rose-600 dark:bg-rose-700 text-white rounded-2xl flex flex-wrap items-center justify-between gap-4 shadow-xs ${compact ? 'p-3.5' : 'p-5'}`}>
-        <div>
-          <p className="text-xs font-medium text-rose-100">Total Market Udhar (Debit Receivables)</p>
-          <p className="text-2xl sm:text-3xl font-extrabold tabular-nums mt-1">
+      <div className={`bg-[#FEF1F2] dark:bg-[#D94350]/15 rounded-2xl flex items-center justify-between gap-3 sm:gap-4 shadow-xs ${compact ? 'p-3.5' : 'p-5'}`}>
+        <div className="min-w-0 flex-1">
+          <p className="text-xs font-medium text-[#D94350]">Total Market Udhar (Debit Receivables)</p>
+          <p className="text-3xl sm:text-4xl leading-tight font-extrabold tabular-nums mt-1 text-[#D94350]">
             Rs. {totalUdhar.toLocaleString()}
           </p>
           {totalAdvanceCredit > 0 && (
-            <p className="text-[11px] font-semibold text-rose-100 mt-1 tabular-nums">
+            <p className="text-[11px] font-semibold text-[#43B879] mt-1 tabular-nums">
               Customer Advance Credit Held: Rs. {totalAdvanceCredit.toLocaleString()}
             </p>
           )}
@@ -397,7 +403,7 @@ export const KhataView: React.FC<KhataViewProps> = ({
         <button
           type="button"
           onClick={onOpenNewCustomer}
-          className="min-h-[44px] px-4 py-2 bg-white/15 hover:bg-white/25 text-white text-sm font-semibold rounded-xl flex items-center gap-2 transition-colors whitespace-nowrap"
+          className="min-h-[44px] px-3.5 sm:px-4 py-2 bg-[#D94350] hover:bg-[#c53844] text-white text-sm font-semibold rounded-xl flex items-center gap-2 transition-colors whitespace-nowrap shrink-0"
         >
           <UserPlus className="w-4 h-4" />
           <span>Add Customer</span>
@@ -406,7 +412,7 @@ export const KhataView: React.FC<KhataViewProps> = ({
 
       {customers.length === 0 ? (
         <div className="bg-white dark:bg-[#131b24] border border-slate-200 dark:border-[#273545] rounded-2xl p-8 text-center">
-          <div className="w-12 h-12 rounded-2xl bg-rose-50 dark:bg-rose-500/15 text-rose-600 dark:text-rose-400 flex items-center justify-center mx-auto mb-3">
+          <div className="w-12 h-12 rounded-2xl bg-[#FEF1F2] dark:bg-[#D94350]/15 text-[#D94350] flex items-center justify-center mx-auto mb-3">
             <Users className="w-6 h-6" />
           </div>
           <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">No Customers Added Yet</h3>
@@ -416,7 +422,7 @@ export const KhataView: React.FC<KhataViewProps> = ({
           <button
             type="button"
             onClick={onOpenNewCustomer}
-            className="mt-4 min-h-[44px] px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold rounded-xl inline-flex items-center gap-2 transition-colors"
+            className="mt-4 min-h-[44px] px-5 py-2.5 bg-[#43B879] hover:bg-[#3aa56b] text-white text-sm font-semibold rounded-xl inline-flex items-center gap-2 transition-colors"
           >
             <UserPlus className="w-4 h-4" />
             <span>Add First Customer</span>
@@ -432,7 +438,7 @@ export const KhataView: React.FC<KhataViewProps> = ({
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search customer name or phone..."
-              className={`w-full pl-10 pr-10 bg-white dark:bg-[#192330] border border-slate-200 dark:border-[#273545] rounded-xl text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-600 ${
+              className={`w-full pl-10 pr-10 bg-white dark:bg-[#192330] border border-slate-200 dark:border-[#273545] rounded-xl text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-[#43B879] ${
                 compact ? 'min-h-[40px] py-2' : 'min-h-[44px] py-2.5'
               }`}
             />
@@ -483,7 +489,7 @@ export const KhataView: React.FC<KhataViewProps> = ({
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
                       <div className="text-right">
-                        <div className={`text-base font-extrabold tabular-nums ${balanceToneClass(acc.status)}`}>
+                        <div className={`text-lg font-extrabold tabular-nums ${khataListBalanceToneClass(acc.status)}`}>
                           {formatPlainRupees(acc.netBalance)}
                         </div>
                       </div>

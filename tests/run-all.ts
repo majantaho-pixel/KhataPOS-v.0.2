@@ -3286,6 +3286,43 @@ async function runTests(): Promise<void> {
       assert.ok(appSrc.includes("showToast('Auto-backup saved')"));
     });
 
+    await test('Khata Screen uses exact Red/Green palette (#FEF1F2, #D94350, #F0F9F3, #43B879) scoped strictly to the Khata Screen', async () => {
+      const readSrc = (rel: string) => fs.readFileSync(path.resolve(process.cwd(), rel), 'utf8');
+      const khataSrc = readSrc('src/components/KhataView.tsx');
+      const appSrc = readSrc('src/App.tsx');
+
+      // Total Market Udhar Card & customer list colors + layout + larger figure sizes
+      assert.ok(khataSrc.includes('bg-[#FEF1F2]'));
+      assert.ok(khataSrc.includes('text-[#D94350]'));
+      assert.ok(khataSrc.includes('bg-[#D94350]'));
+      assert.ok(khataSrc.includes('text-3xl sm:text-4xl'));
+      assert.ok(khataSrc.includes('text-lg font-extrabold tabular-nums ${khataListBalanceToneClass'));
+      assert.ok(khataSrc.includes('text-[#43B879]'));
+      assert.ok(khataSrc.includes('khataListBalanceToneClass'));
+      // Existing customer ledger modal balanceToneClass untouched
+      assert.ok(khataSrc.includes("if (status === 'DEBIT') return 'text-rose-600 dark:text-rose-400';"));
+
+      // Scoped Online Status Badge & Active Khata Navigation Bar ONLY when activeTab === 'khata'
+      assert.ok(appSrc.includes("activeTab === 'khata'"));
+      assert.ok(appSrc.includes("const isKhataActive = active && item.id === 'khata';"));
+      assert.ok(appSrc.includes('bg-[#F0F9F3]'));
+      assert.ok(appSrc.includes('text-[#43B879]'));
+
+      // Unrelated screens must NOT contain the Khata-specific hex overrides
+      for (const other of [
+        'src/components/StockView.tsx',
+        'src/components/RecordsView.tsx',
+        'src/components/SettingsView.tsx',
+        'src/components/CartPanel.tsx',
+      ]) {
+        const src = readSrc(other);
+        assert.equal(src.includes('#D94350'), false, `${other} should remain untouched`);
+        assert.equal(src.includes('#F4515D'), false, `${other} should remain untouched`);
+        assert.equal(src.includes('#FEF1F2'), false, `${other} should remain untouched`);
+        assert.equal(src.includes('#F0F9F3'), false, `${other} should remain untouched`);
+      }
+    });
+
     console.log(`\nAll ${passed} KhataPOS automated tests passed!`);
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
