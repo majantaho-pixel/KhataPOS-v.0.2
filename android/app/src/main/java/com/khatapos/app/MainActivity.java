@@ -1,6 +1,5 @@
 package com.khatapos.app;
 
-import android.os.Build;
 import android.os.Bundle;
 import com.getcapacitor.BridgeActivity;
 
@@ -12,10 +11,8 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(AppUpdaterPlugin.class);
         super.onCreate(savedInstanceState);
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            getSplashScreen().setOnExitAnimationListener(splashScreenView -> splashScreenView.remove());
-        }
-
+        // Keep Android's launch screen visible until the first themed WebView frame is ready.
+        // Removing the splash view here exposes the WebView's temporary hardcoded background.
         ReceiptBridgePlugin.applyPersistedSystemBarTheme(
             this,
             bridge != null ? bridge.getWebView() : null
