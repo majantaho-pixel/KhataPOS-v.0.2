@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.content.ClipData;
 import android.content.ComponentName;
 import android.content.ContentResolver;
+import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -22,6 +23,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.CancellationSignal;
+import android.os.Environment;
 import android.os.ParcelFileDescriptor;
 import android.print.PageRange;
 import android.print.PrintAttributes;
@@ -30,6 +32,7 @@ import android.print.PrintDocumentInfo;
 import android.print.PrintManager;
 import android.print.pdf.PrintedPdfDocument;
 import android.provider.DocumentsContract;
+import android.provider.MediaStore;
 import android.provider.OpenableColumns;
 import android.util.Base64;
 import android.view.Window;
@@ -64,7 +67,7 @@ import java.util.Set;
 @CapacitorPlugin(name = "ReceiptBridge")
 public class ReceiptBridgePlugin extends Plugin {
 
-    private static final int MAX_DECODED_BYTES = 12 * 1024 * 1024;
+    private static final int MAX_DECODED_BYTES = 48 * 1024 * 1024;
     private static final int MAX_BACKUP_BYTES = 48 * 1024 * 1024;
     private static final long CACHE_TTL_MS = 24L * 60L * 60L * 1000L;
     private static final String BACKUP_PREFS_NAME = "khatapos_backup_prefs";
@@ -1227,6 +1230,240 @@ public class ReceiptBridgePlugin extends Plugin {
                 call.reject("Unable to start PDF print dialog: " + ex.getMessage());
             }
         });
+    }
+
+    private static final String PREF_PENDING_PDF_TEMP_PATH = "pending_save_pdf_temp_path";
+
+    private static boolean hasPdfHeader(byte[] bytes) {
+        return bytes != null &&
+            bytes.length >= 5 &&
+            bytes[0] == '%' &&
+            bytes[1] == 'P' &&
+            bytes[2] == 'D' &&
+            bytes[3] == 'F' &&
+            bytes[4] == '-';
+    }
+
+    private void launchCreatePdfDocument(PluginCall call, byte[] pdfBytes, String safeName) {
+        if (getActivity() == null) {
+            call.reject("Activity unavailable");
+            return;
+        }
+        File tempPdf = null;
+        try {
+            File pdfDir = new File(getContext().getCacheDir(), "pending_pdfs");
+            if (!pdfDir.exists() && !pdfDir.mkdirs()) {
+                call.reject("Unable to prepare temporary PDF staging folder");
+                return;
+            }
+            pruneOldSharedFiles(pdfDir);
+            tempPdf = File.createTempFile("khatapos_pdf_", ".pdf", pdfDir);
+            try (FileOutputStream fos = new FileOutputStream(tempPdf)) {
+                fos.write(pdfBytes);
+                fos.flush();
+            }
+            getBackupPrefs()
+                .edit()
+                .putString(PREF_PENDING_PDF_TEMP_PATH, tempPdf.getAbsolutePath())
+                .commit();
+
+            Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+            intent.addCategory(Intent.CATEGORY_OPENABLE);
+            intent.setType("application/pdf");
+            intent.putExtra(Intent.EXTRA_TITLE, safeName);
+            startActivityForResult(call, intent, "handleSavePdfResult");
+        } catch (Exception ex) {
+            if (tempPdf != null && tempPdf.exists()) {
+                tempPdf.delete();
+            }
+            call.reject("Unable to open PDF save dialog: " + ex.getMessage());
+        }
+    }
+
+    @PluginMethod
+    public void savePdfFile(PluginCall call) {
+        String rawBase64 = call.getString("base64Data", "");
+        String rawFileName = call.getString("fileName", "KhataPOS_Rate_List.pdf");
+
+        final byte[] pdfBytes = decodeBase64Payload(rawBase64);
+        if (!hasPdfHeader(pdfBytes)) {
+            call.reject("Invalid or empty PDF payload");
+            return;
+        }
+
+        String candidateName = sanitizeFileName(rawFileName, "KhataPOS_Rate_List.pdf");
+        if (!candidateName.toLowerCase(Locale.US).endsWith(".pdf")) {
+            candidateName = candidateName + ".pdf";
+        }
+        final String safeName = candidateName;
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            new Thread(() -> {
+                ContentResolver resolver = getContext().getContentResolver();
+                Uri insertedUri = null;
+                try {
+                    ContentValues values = new ContentValues();
+                    values.put(MediaStore.Downloads.DISPLAY_NAME, safeName);
+                    values.put(MediaStore.Downloads.MIME_TYPE, "application/pdf");
+                    values.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
+                    values.put(MediaStore.Downloads.IS_PENDING, 1);
+
+                    insertedUri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+                    if (insertedUri == null) {
+                        throw new IOException("Downloads store returned null URI");
+                    }
+
+                    try (OutputStream out = resolver.openOutputStream(insertedUri, "w")) {
+                        if (out == null) {
+                            throw new IOException("Output stream unavailable for PDF download");
+                        }
+                        out.write(pdfBytes);
+                        out.flush();
+                    }
+
+                    ContentValues publishValues = new ContentValues();
+                    publishValues.put(MediaStore.Downloads.IS_PENDING, 0);
+                    resolver.update(insertedUri, publishValues, null, null);
+
+                    String savedDisplayName = safeName;
+                    try (Cursor meta = resolver.query(
+                        insertedUri,
+                        new String[] { OpenableColumns.DISPLAY_NAME },
+                        null,
+                        null,
+                        null
+                    )) {
+                        if (meta != null && meta.moveToFirst()) {
+                            int nameIdx = meta.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+                            if (nameIdx >= 0 && !meta.isNull(nameIdx)) {
+                                String queried = meta.getString(nameIdx);
+                                if (queried != null && !queried.trim().isEmpty()) {
+                                    savedDisplayName = queried.trim();
+                                }
+                            }
+                        }
+                    } catch (Exception ignored) {
+                        // Keep safeName fallback
+                    }
+
+                    JSObject ret = new JSObject();
+                    ret.put("saved", true);
+                    ret.put("cancelled", false);
+                    ret.put("location", "downloads");
+                    ret.put("fileName", savedDisplayName);
+                    ret.put("uri", insertedUri.toString());
+                    ret.put("sizeBytes", pdfBytes.length);
+                    call.resolve(ret);
+                } catch (Exception mediaEx) {
+                    if (insertedUri != null) {
+                        try {
+                            resolver.delete(insertedUri, null, null);
+                        } catch (Exception ignored) {
+                            // Ignore cleanup error
+                        }
+                    }
+                    Activity activity = getActivity();
+                    if (activity != null) {
+                        activity.runOnUiThread(() -> launchCreatePdfDocument(call, pdfBytes, safeName));
+                    } else {
+                        call.reject("Unable to save PDF file: " + mediaEx.getMessage());
+                    }
+                }
+            }).start();
+            return;
+        }
+
+        launchCreatePdfDocument(call, pdfBytes, safeName);
+    }
+
+    @ActivityCallback
+    private void handleSavePdfResult(PluginCall call, ActivityResult result) {
+        String tempPath = getBackupPrefs().getString(PREF_PENDING_PDF_TEMP_PATH, null);
+        getBackupPrefs().edit().remove(PREF_PENDING_PDF_TEMP_PATH).apply();
+        File tempFile = (tempPath != null && !tempPath.trim().isEmpty()) ? new File(tempPath) : null;
+
+        try {
+            if (call == null) {
+                return;
+            }
+            if (result.getResultCode() != Activity.RESULT_OK || result.getData() == null || result.getData().getData() == null) {
+                JSObject ret = new JSObject();
+                ret.put("saved", false);
+                ret.put("cancelled", true);
+                call.resolve(ret);
+                return;
+            }
+
+            Uri uri = result.getData().getData();
+            String rawFileName = call.getString("fileName", "KhataPOS_Rate_List.pdf");
+            byte[] fallbackBytes = (tempFile != null && tempFile.isFile())
+                ? null
+                : decodeBase64Payload(call.getString("base64Data", ""));
+
+            if ((tempFile == null || !tempFile.isFile() || tempFile.length() < 5) && !hasPdfHeader(fallbackBytes)) {
+                call.reject("Invalid PDF data for saving");
+                return;
+            }
+
+            ContentResolver resolver = getContext().getContentResolver();
+            long writtenBytes = 0L;
+            try (OutputStream out = resolver.openOutputStream(uri, "w")) {
+                if (out == null) {
+                    call.reject("Unable to open selected PDF destination");
+                    return;
+                }
+                if (tempFile != null && tempFile.isFile()) {
+                    byte[] buffer = new byte[16384];
+                    try (FileInputStream fis = new FileInputStream(tempFile)) {
+                        int read;
+                        while ((read = fis.read(buffer)) != -1) {
+                            out.write(buffer, 0, read);
+                            writtenBytes += read;
+                        }
+                    }
+                } else if (fallbackBytes != null) {
+                    out.write(fallbackBytes);
+                    writtenBytes = fallbackBytes.length;
+                }
+                out.flush();
+
+                String actualName = sanitizeFileName(rawFileName, "KhataPOS_Rate_List.pdf");
+                try (Cursor meta = resolver.query(
+                    uri,
+                    new String[] { OpenableColumns.DISPLAY_NAME },
+                    null,
+                    null,
+                    null
+                )) {
+                    if (meta != null && meta.moveToFirst()) {
+                        int nIdx = meta.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+                        if (nIdx >= 0 && !meta.isNull(nIdx)) {
+                            String reported = meta.getString(nIdx);
+                            if (reported != null && !reported.trim().isEmpty()) {
+                                actualName = reported.trim();
+                            }
+                        }
+                    }
+                } catch (Exception ignored) {
+                    // Keep fallback file name
+                }
+
+                JSObject ret = new JSObject();
+                ret.put("saved", true);
+                ret.put("cancelled", false);
+                ret.put("location", "document_picker");
+                ret.put("fileName", actualName);
+                ret.put("uri", uri.toString());
+                ret.put("sizeBytes", writtenBytes);
+                call.resolve(ret);
+            } catch (IOException | SecurityException ex) {
+                call.reject("Failed to write PDF file: " + ex.getMessage());
+            }
+        } finally {
+            if (tempFile != null && tempFile.exists()) {
+                tempFile.delete();
+            }
+        }
     }
 
     @PluginMethod

@@ -20,6 +20,7 @@ import {
   createReceiptPdfBlob,
   resolveReceiptBalanceContext,
   resolveReceiptPreviousKhataBalance,
+  savePdfArtifact,
 } from '../src/utils/receiptGenerator.ts';
 import {
   evaluateUpdateStatus,
@@ -69,7 +70,9 @@ import {
   buildCustomerRateListEntries,
   buildRateListLayoutPlan,
   createRateListPdfBlob,
+  MIN_RATE_LIST_FONT_PT,
   SINGLE_PAGE_LEGIBLE_CAPACITY,
+  splitEnglishAndUrduName,
 } from '../src/utils/rateListPdf.ts';
 import {
   buildCompleteBackupEnvelope,
@@ -3602,13 +3605,16 @@ async function runTests(): Promise<void> {
       assert.deepEqual(ids, ['default', 'blue', 'violet', 'gold', 'turquoise', 'midnight', 'cream']);
       assert.equal(getColorThemePreset('turquoise').anchorHex, '#46F0D2');
       assert.equal(getColorThemePreset('midnight').anchorHex, '#131321');
-      assert.equal(getColorThemePreset('midnight').inherentlyDark, true);
+      assert.equal(getColorThemePreset('midnight').inherentlyDark, false);
       assert.equal(getColorThemePreset('cream').anchorHex, '#FBE2B4');
 
-      // Normalization & Midnight dark-mode resolution
+      // Normalization & Light/Dark resolution for all themes including Midnight
       assert.equal(normalizeAppColorTheme('unknown-palette'), 'default');
       assert.equal(normalizeAppColorTheme('violet'), 'violet');
-      assert.equal(resolveEffectiveTheme('light', false, 'midnight'), 'dark');
+      assert.equal(resolveEffectiveTheme('light', false, 'midnight'), 'light');
+      assert.equal(resolveEffectiveTheme('dark', false, 'midnight'), 'dark');
+      assert.equal(resolveEffectiveTheme('system', true, 'midnight'), 'dark');
+      assert.equal(resolveEffectiveTheme('system', false, 'midnight'), 'light');
       assert.equal(resolveEffectiveTheme('light', false, 'cream'), 'light');
 
       // State normalization keeps default green for existing/unset stores and preserves chosen palette
@@ -3687,16 +3693,28 @@ async function runTests(): Promise<void> {
         assert.equal(classSet.has('dark'), false);
         assert.equal(themeMetaContent, getColorThemePreset('turquoise').lightThemeColor);
 
-        // Midnight forces dark rendering and white nav icons
-        assert.equal(applyThemeToDocument('light', false, 'midnight'), 'dark');
+        // Midnight follows Light vs Dark mode cleanly and updates system bar contrast immediately
+        assert.equal(applyThemeToDocument('light', false, 'midnight'), 'light');
         assert.equal(dataset.colorTheme, 'midnight');
+        assert.equal(dataset.theme, 'light');
+        assert.equal(classSet.has('dark'), false);
+        assert.equal(themeMetaContent, '#4f46e5');
+        assert.equal(applyThemeToDocument('dark', false, 'midnight'), 'dark');
+        assert.equal(dataset.colorTheme, 'midnight');
+        assert.equal(dataset.theme, 'dark');
         assert.equal(classSet.has('dark'), true);
-        assert.equal(bridgeCalls.length, 2);
+        assert.equal(themeMetaContent, '#131321');
+        assert.equal(bridgeCalls.length, 3);
         assert.equal(bridgeCalls[0].colorTheme, 'turquoise');
         assert.equal(bridgeCalls[0].lightNavIcons, true);
         assert.equal(bridgeCalls[1].colorTheme, 'midnight');
-        assert.equal(bridgeCalls[1].statusBarColor, '#131321');
-        assert.equal(bridgeCalls[1].lightNavIcons, false);
+        assert.equal(bridgeCalls[1].statusBarColor, '#3730a3');
+        assert.equal(bridgeCalls[1].navigationBarColor, '#eef2ff');
+        assert.equal(bridgeCalls[1].lightNavIcons, true);
+        assert.equal(bridgeCalls[2].colorTheme, 'midnight');
+        assert.equal(bridgeCalls[2].statusBarColor, '#131321');
+        assert.equal(bridgeCalls[2].navigationBarColor, '#131321');
+        assert.equal(bridgeCalls[2].lightNavIcons, false);
       } finally {
         if (prevWindow === undefined) delete g.window;
         else g.window = prevWindow;
@@ -3711,6 +3729,18 @@ async function runTests(): Promise<void> {
       for (const themeId of ['violet', 'blue', 'gold', 'turquoise', 'midnight', 'cream']) {
         assert.ok(cssSrc.includes(`[data-color-theme="${themeId}"]`), `index.css missing ${themeId}`);
       }
+      // Verify Midnight Light Mode and Dark Mode have distinct page, card, and text CSS variables
+      const midLightStart = cssSrc.indexOf(':root[data-color-theme="midnight"] {');
+      const midDarkStart = cssSrc.indexOf(':root.dark[data-color-theme="midnight"] {');
+      assert.ok(midLightStart > 0 && midDarkStart > midLightStart);
+      const midLightBlock = cssSrc.slice(midLightStart, midDarkStart);
+      const midDarkBlock = cssSrc.slice(midDarkStart, cssSrc.indexOf(':root[data-color-theme="cream"]'));
+      assert.ok(midLightBlock.includes('--khata-page-bg: #eef0fa;'));
+      assert.ok(midLightBlock.includes('--khata-card-bg: #ffffff;'));
+      assert.ok(midLightBlock.includes('--khata-text-primary: #131321;'));
+      assert.ok(midDarkBlock.includes('--khata-page-bg: #131321;'));
+      assert.ok(midDarkBlock.includes('--khata-card-bg: #1b1b2f;'));
+      assert.ok(midDarkBlock.includes('--khata-text-primary: #f8fafc;'));
       for (const cls of ['.khata-app-canvas', '.khata-header', '.khata-card', '.khata-nav-pill', '.khata-nav-bubble', '.khata-btn-primary']) {
         assert.ok(cssSrc.includes(cls), `index.css missing ${cls}`);
       }
@@ -3918,11 +3948,12 @@ async function runTests(): Promise<void> {
           ['violet', '#5b21b6', false],
           ['gold', '#92400e', false],
           ['turquoise', '#0f766e', false],
-          ['midnight', '#131321', true],
+          ['midnight', '#131321', false],
           ['cream', '#92400e', false],
         ];
         for (const [themeId, expectedBg, expectedDark] of expectedBoot) {
           storage.set('khatapos_color_theme', themeId);
+          storage.set('khatapos_theme_pref', 'light');
           runBoot();
           assert.equal(ds.colorTheme, themeId);
           assert.equal(props.get('--khata-boot-bg'), expectedBg);
@@ -3930,6 +3961,14 @@ async function runTests(): Promise<void> {
           assert.equal(cls.has('dark'), expectedDark);
           assert.ok(metaContent.length > 0);
         }
+        // Midnight preserves Dark preference on restart as well
+        storage.set('khatapos_color_theme', 'midnight');
+        storage.set('khatapos_theme_pref', 'dark');
+        runBoot();
+        assert.equal(ds.colorTheme, 'midnight');
+        assert.equal(ds.theme, 'dark');
+        assert.equal(cls.has('dark'), true);
+        assert.equal(metaContent, '#131321');
       } finally {
         if (prevWin === undefined) delete g.window;
         else g.window = prevWin;
@@ -3976,6 +4015,147 @@ async function runTests(): Promise<void> {
       assert.ok(splashSrc.includes('SPLASH_DUROOD_TEXT'));
       assert.ok(splashSrc.includes('khata-splash-surface'));
       assert.ok(splashSrc.includes('KhataPOS'));
+    });
+
+    await test('Customer Rate List PDF enforces >=18pt B&W layout, splits English/Urdu without truncation for 42 items, and downloads PDF cleanly', async () => {
+      // 1. Bilingual name splitter preserves full English & Urdu words without dropping anything
+      assert.deepEqual(splitEnglishAndUrduName('Basmati Rice Super / باسمتی چاول سپر'), {
+        englishName: 'Basmati Rice Super',
+        urduName: 'باسمتی چاول سپر',
+      });
+      assert.deepEqual(splitEnglishAndUrduName('Chakki Atta 10 KG چکی آٹا 10 کلو'), {
+        englishName: 'Chakki Atta 10 KG',
+        urduName: 'چکی آٹا 10 کلو',
+      });
+      assert.deepEqual(splitEnglishAndUrduName('Tapal Danedar Tea 900g (ٹپال دانے دار چائے)'), {
+        englishName: 'Tapal Danedar Tea 900g',
+        urduName: 'ٹپال دانے دار چائے',
+      });
+      assert.deepEqual(splitEnglishAndUrduName('Sugar Refined White'), {
+        englishName: 'Sugar Refined White',
+        urduName: '',
+      });
+      assert.deepEqual(splitEnglishAndUrduName('چینی سفید'), {
+        englishName: '',
+        urduName: 'چینی سفید',
+      });
+
+      // 2. Full 42-product bilingual catalog preserves all items, >=18pt font size, 2 side-by-side groups & multi-page pagination
+      const bilingual42: Product[] = Array.from({ length: 42 }, (_, idx) => ({
+        id: `prod_42_${idx + 1}`,
+        name:
+          idx === 0
+            ? 'Extra Long Super Fine Kernel Basmati Rice 5KG / ایکسٹرا لانگ سپر فائن کرنل باسمتی چاول 5 کلو'
+            : `Grocery Product ${String(idx + 1).padStart(2, '0')} / گروسری آئٹم ${idx + 1}`,
+        type: idx % 2 === 0 ? 'loose' : 'packed',
+        price: 120 + idx * 15,
+        costPrice: 90 + idx * 10,
+        stock: 25,
+        lowLimit: 5,
+      }));
+
+      const plan42 = buildRateListLayoutPlan({
+        products: bilingual42,
+        shopName: 'Al-Madina Store',
+      });
+      assert.equal(plan42.totalProducts, 42);
+      assert.ok(MIN_RATE_LIST_FONT_PT >= 18);
+      assert.ok(plan42.fontSizePt >= 18);
+      assert.ok(plan42.urduFontSizePt >= 18);
+      assert.equal(plan42.exceedsSinglePage, true);
+      assert.ok(plan42.pages.length >= 2);
+
+      const allPlannedEntries = plan42.pages.flatMap((pg) => [...pg.leftColumn, ...pg.rightColumn]);
+      assert.equal(allPlannedEntries.length, 42);
+      assert.equal(new Set(allPlannedEntries.map((e) => e.id)).size, 42);
+
+      // Zero truncation ellipses ("...") anywhere in wrapped English or Urdu rows & every multi-item page uses 2 columns
+      for (const pg of plan42.pages) {
+        assert.ok(pg.fontSizePt >= 18);
+        assert.ok(pg.leftRows.length > 0);
+        if (pg.leftRows.length + pg.rightRows.length >= 2) {
+          assert.ok(pg.rightRows.length > 0, `Page ${pg.pageNumber} must use two side-by-side groups`);
+        }
+        const leftH = pg.leftRows.reduce((s, r) => s + r.heightMm, 0);
+        const rightH = pg.rightRows.reduce((s, r) => s + r.heightMm, 0);
+        assert.ok(leftH <= 251.5, `Left column overflowed A4 body (${leftH}mm)`);
+        assert.ok(rightH <= 251.5, `Right column overflowed A4 body (${rightH}mm)`);
+        for (const r of [...pg.leftRows, ...pg.rightRows]) {
+          assert.equal(r.englishLines.join(' ').includes('...'), false);
+          assert.equal(r.urduLines.join(' ').includes('...'), false);
+          assert.equal(r.englishLines.join(' '), r.entry.englishName);
+          assert.equal(r.urduLines.join(' '), r.entry.urduName);
+        }
+      }
+
+      // 3. Strictly Black & White colors in rateListPdf.ts (zero emerald/green/slate tints)
+      const rateListSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/utils/rateListPdf.ts'), 'utf8');
+      for (const forbiddenColor of ['#047857', '#065f46', '#ecfdf5', '#f8fafc', '#cbd5e1', '#94a3b8', '4, 120, 87', '236, 253, 245']) {
+        assert.equal(rateListSrc.includes(forbiddenColor), false, `Found non-B&W color ${forbiddenColor} in rateListPdf.ts`);
+      }
+      assert.ok(rateListSrc.includes('#000000'));
+      assert.ok(rateListSrc.includes('#ffffff'));
+
+      // 4. Generated PDF starts with %PDF- and savePdfArtifact integrates with native Android bridge cleanly
+      const { blob } = createRateListPdfBlob(plan42);
+      const pdfHeader = Buffer.from(await blob.slice(0, 5).arrayBuffer()).toString('ascii');
+      assert.equal(pdfHeader, '%PDF-');
+
+      await assert.rejects(() => savePdfArtifact({ blob: new Blob([]), fileName: 'empty.pdf' }), /empty/i);
+      await assert.rejects(() => savePdfArtifact({ blob: new Blob(['not-a-pdf']), fileName: 'bad.pdf' }), /not a valid PDF/i);
+
+      const g = globalThis as unknown as {
+        window?: Record<string, unknown>;
+        FileReader?: typeof FileReader;
+      };
+      const prevWin = g.window;
+      const prevFileReader = g.FileReader;
+      try {
+        const capturedCalls: { base64Data: string; fileName: string }[] = [];
+        g.FileReader = class MockFileReader {
+          result: string | null = null;
+          onload: (() => void) | null = null;
+          onerror: (() => void) | null = null;
+          readAsDataURL() {
+            this.result = 'data:application/pdf;base64,JVBERi0xLjQ=';
+            if (this.onload) this.onload();
+          }
+        } as unknown as typeof FileReader;
+        g.window = {
+          Capacitor: {
+            isNativePlatform: () => true,
+            Plugins: {
+              ReceiptBridge: {
+                savePdfFile: async (opts: { base64Data: string; fileName: string }) => {
+                  capturedCalls.push(opts);
+                  return { saved: true, location: 'downloads', fileName: opts.fileName };
+                },
+              },
+            },
+          },
+        };
+        const nativeRes = await savePdfArtifact({ blob, fileName: 'KhataPOS_Rate_List.pdf' });
+        assert.equal(nativeRes.status, 'native');
+        assert.equal(nativeRes.location, 'downloads');
+        assert.equal(capturedCalls[0]?.fileName, 'KhataPOS_Rate_List.pdf');
+      } finally {
+        if (prevWin === undefined) delete g.window;
+        else g.window = prevWin;
+        if (prevFileReader === undefined) delete g.FileReader;
+        else g.FileReader = prevFileReader;
+      }
+
+      const modalSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/components/RateListModal.tsx'), 'utf8');
+      assert.ok(modalSrc.includes('savePdfArtifact'));
+      assert.ok(modalSrc.includes('shareImageOrPdfArtifact'));
+      assert.ok(modalSrc.includes('printPdfArtifact'));
+
+      const javaPluginSrc = fs.readFileSync(
+        path.resolve(process.cwd(), 'android/app/src/main/java/com/khatapos/app/ReceiptBridgePlugin.java'),
+        'utf8'
+      );
+      assert.ok(javaPluginSrc.includes('public void savePdfFile'));
+      assert.ok(javaPluginSrc.includes('MediaStore.Downloads.EXTERNAL_CONTENT_URI'));
     });
 
     console.log(`\nAll ${passed} KhataPOS automated tests passed!`);

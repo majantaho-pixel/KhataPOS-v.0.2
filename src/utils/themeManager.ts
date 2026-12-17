@@ -130,16 +130,16 @@ export const COLOR_THEME_PRESETS: ColorThemePreset[] = [
     surfacePreviewBg: '#131321',
     cardPreviewBg: '#1c1c30',
     accentHex: '#6366f1',
-    accentTextHex: '#a5b4fc',
-    lightThemeColor: '#131321',
+    accentTextHex: '#4338ca',
+    lightThemeColor: '#4f46e5',
     darkThemeColor: '#131321',
-    lightStatusBarColor: '#131321',
+    lightStatusBarColor: '#3730a3',
     darkStatusBarColor: '#131321',
-    lightNavBarColor: '#131321',
+    lightNavBarColor: '#eef2ff',
     darkNavBarColor: '#131321',
-    lightIconBars: false,
+    lightIconBars: true,
     splashBg: '#131321',
-    inherentlyDark: true,
+    inherentlyDark: false,
   },
   {
     id: 'cream',
@@ -205,9 +205,8 @@ export function getSystemPrefersDark(): boolean {
 export function resolveEffectiveTheme(
   theme: AppTheme,
   systemPrefersDark: boolean,
-  colorTheme: AppColorTheme = 'default'
+  _colorTheme: AppColorTheme = 'default'
 ): 'light' | 'dark' {
-  if (colorTheme === 'midnight') return 'dark';
   if (theme === 'light') return 'light';
   if (theme === 'dark') return 'dark';
   return systemPrefersDark ? 'dark' : 'light';
@@ -312,7 +311,7 @@ export function syncNativeSystemBarTheme(
     if (!bridge || typeof bridge.setSystemBarTheme !== 'function') return;
 
     const preset = getColorThemePreset(colorTheme);
-    const isDark = effective === 'dark' || Boolean(preset.inherentlyDark);
+    const isDark = effective === 'dark';
     void bridge
       .setSystemBarTheme({
         colorTheme: preset.id,

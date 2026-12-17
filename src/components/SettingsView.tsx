@@ -1229,7 +1229,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                             <span
                               className="h-1.5 w-8 rounded-full opacity-55"
                               style={{
-                                backgroundColor: preset.inherentlyDark ? '#cbd5e1' : '#475569',
+                                backgroundColor: preset.id === 'midnight' ? '#cbd5e1' : '#475569',
                               }}
                             />
                           </div>
@@ -1307,13 +1307,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 })}
               </div>
               <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1.5">
-                {colorThemePreference === 'midnight'
-                  ? 'Midnight dark navy palette is active across all screens.'
-                  : themePreference === 'system'
-                    ? 'Automatically matches your Android system Light or Dark appearance.'
-                    : themePreference === 'dark'
-                      ? 'Dark Theme active across all screens and dialogs.'
-                      : 'Light Theme active.'}
+                {themePreference === 'system'
+                  ? 'Automatically matches your Android system Light or Dark appearance.'
+                  : themePreference === 'dark'
+                    ? 'Dark Theme active across all screens and dialogs.'
+                    : 'Light Theme active.'}
               </p>
             </div>
           </div>

@@ -328,8 +328,45 @@
   --khata-lock-bg: linear-gradient(145deg, rgba(6, 20, 20, 0.97) 0%, rgba(14, 38, 37, 0.96) 100%);
 }
 
-/* MIDNIGHT THEME (#131321 deep dark navy slate anchor — inherently dark with crisp contrast) */
-:root[data-color-theme="midnight"],
+/* MIDNIGHT THEME (Crisp light indigo-slate in Light Mode; deep navy #131321 in Dark Mode) */
+:root[data-color-theme="midnight"] {
+  --khata-page-bg: #eef0fa;
+  --khata-page-gradient: linear-gradient(165deg, #f5f6fd 0%, #e7eaf8 48%, #f8f9fe 100%);
+  --khata-header-bg: rgba(255, 255, 255, 0.94);
+  --khata-header-border: #d7dcf2;
+  --khata-card-bg: #ffffff;
+  --khata-card-muted-bg: #f1f3fb;
+  --khata-input-bg: #ffffff;
+  --khata-card-border: #d5daf0;
+  --khata-card-shadow: 0 4px 14px -4px rgba(79, 70, 229, 0.11), 0 1px 3px rgba(19, 19, 33, 0.05);
+  --khata-card-shadow-hover: 0 14px 28px -8px rgba(79, 70, 229, 0.22), 0 3px 8px rgba(19, 19, 33, 0.07);
+  --khata-text-primary: #131321;
+  --khata-text-secondary: #3b3b5c;
+  --khata-text-muted: #5c5c80;
+  --khata-accent: #4f46e5;
+  --khata-accent-hover: #4338ca;
+  --khata-accent-text: #4338ca;
+  --khata-accent-soft: #e0e7ff;
+  --khata-accent-soft-hover: #c7d2fe;
+  --khata-accent-border: #a5b4fc;
+  --khata-accent-ring: rgba(99, 102, 241, 0.36);
+  --khata-gradient-primary: linear-gradient(135deg, #6366f1 0%, #4f46e5 55%, #3730a3 100%);
+  --khata-gradient-hero: linear-gradient(135deg, #e0e7ff 0%, #ffffff 56%, #eef2ff 100%);
+  --khata-gradient-hero-border: #a5b4fc;
+  --khata-nav-pill-bg: rgba(255, 255, 255, 0.94);
+  --khata-nav-pill-border: rgba(165, 180, 252, 0.72);
+  --khata-nav-pill-shadow: 0 12px 30px -6px rgba(67, 56, 202, 0.22), 0 2px 8px rgba(19, 19, 33, 0.06);
+  --khata-nav-bubble: linear-gradient(135deg, #818cf8 0%, #6366f1 55%, #4338ca 100%);
+  --khata-nav-inactive-fg: #5c5c80;
+  --khata-ripple-accent: rgba(99, 102, 241, 0.17);
+  --khata-press-accent: rgba(99, 102, 241, 0.08);
+  --khata-splash-bg-gradient: linear-gradient(155deg, #1b1b32 0%, #131321 55%, #0c0c17 100%);
+  --khata-splash-subtext: #c7d2fe;
+  --khata-lock-bg: linear-gradient(145deg, rgba(49, 46, 129, 0.96) 0%, rgba(19, 19, 33, 0.95) 100%);
+  --khata-mark-start: #818cf8;
+  --khata-mark-end: #4338ca;
+}
+
 :root.dark[data-color-theme="midnight"] {
   --khata-page-bg: #131321;
   --khata-page-gradient: linear-gradient(165deg, #131321 0%, #19192e 52%, #11111e 100%);

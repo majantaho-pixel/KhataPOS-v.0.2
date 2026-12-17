@@ -8,8 +8,8 @@ import {
 } from '../utils/rateListPdf';
 import {
   printPdfArtifact,
+  savePdfArtifact,
   shareImageOrPdfArtifact,
-  triggerBlobDownload,
 } from '../utils/receiptGenerator';
 
 interface RateListModalProps {
@@ -46,7 +46,7 @@ export const RateListModal: React.FC<RateListModalProps> = ({
     .replace(/^_+|_+$/g, '') || 'KhataPOS';
   const fileName = `${safeSlug}_Rate_List.pdf`;
 
-  const handleDownloadPdf = () => {
+  const handleDownloadPdf = async () => {
     if (plan.totalProducts === 0) {
       onNotify('Add products in Stock before generating a Rate List');
       return;
@@ -54,10 +54,16 @@ export const RateListModal: React.FC<RateListModalProps> = ({
     setBusyAction('download');
     try {
       const { blob } = createRateListPdfBlob(plan);
-      triggerBlobDownload(blob, fileName);
-      onNotify(`Rate List PDF downloaded (${plan.totalProducts} items)`);
+      const saved = await savePdfArtifact({ blob, fileName });
+      if (saved.status === 'cancelled') {
+        onNotify('PDF download cancelled');
+      } else if (saved.location === 'downloads') {
+        onNotify(`Saved ${saved.fileName} to Downloads (${plan.totalProducts} items)`);
+      } else {
+        onNotify(`Rate List PDF downloaded (${plan.totalProducts} items)`);
+      }
     } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Unable to generate Rate List PDF');
+      onNotify(err instanceof Error ? err.message : 'Unable to save Rate List PDF');
     } finally {
       setBusyAction(null);
     }
@@ -182,7 +188,7 @@ export const RateListModal: React.FC<RateListModalProps> = ({
             <button
               type="button"
               disabled={busyAction !== null || plan.totalProducts === 0}
-              onClick={handleDownloadPdf}
+              onClick={() => void handleDownloadPdf()}
               className="min-h-[46px] px-4 py-2.5 khata-btn-primary disabled:opacity-50 text-white font-bold text-sm rounded-xl flex items-center justify-center gap-2 transition-colors"
             >
               <Download className="w-4 h-4" />

@@ -38,6 +38,17 @@ export interface ReceiptBridgeNative {
     jobName: string;
     pageCount?: number;
   }) => Promise<{ started?: boolean }>;
+  savePdfFile?: (opts: {
+    base64Data: string;
+    fileName: string;
+  }) => Promise<{
+    saved?: boolean;
+    cancelled?: boolean;
+    location?: 'downloads' | 'document_picker';
+    fileName?: string;
+    uri?: string;
+    sizeBytes?: number;
+  }>;
   saveBackupFile?: (opts: {
     fileName: string;
     jsonContent: string;
@@ -709,15 +720,75 @@ export async function blobToBase64DataUrl(blob: Blob): Promise<string> {
 }
 
 export function triggerBlobDownload(blob: Blob, fileName: string): void {
+  if (!blob || blob.size <= 0) {
+    throw new Error('Generated file is empty');
+  }
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
   a.download = fileName;
+  a.rel = 'noopener';
   a.style.display = 'none';
   document.body.appendChild(a);
   a.click();
-  a.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+  window.setTimeout(() => {
+    a.remove();
+  }, 500);
+  window.setTimeout(() => {
+    URL.revokeObjectURL(url);
+  }, 30000);
+}
+
+export interface SavePdfResult {
+  status: 'native' | 'picker' | 'download' | 'cancelled';
+  location?: 'downloads' | 'document_picker' | 'browser';
+  fileName: string;
+}
+
+export async function savePdfArtifact(params: {
+  blob: Blob;
+  fileName: string;
+}): Promise<SavePdfResult> {
+  if (!params.blob || params.blob.size <= 0) {
+    throw new Error('Generated PDF is empty');
+  }
+
+  const headerBytes = new Uint8Array(await params.blob.slice(0, 5).arrayBuffer());
+  const header = String.fromCharCode(...headerBytes);
+  if (header !== '%PDF-') {
+    throw new Error('Generated file is not a valid PDF document');
+  }
+
+  const pdfBlob =
+    params.blob.type === 'application/pdf'
+      ? params.blob
+      : new Blob([params.blob], { type: 'application/pdf' });
+
+  const bridge = getReceiptBridgePlugin();
+  if (bridge && typeof bridge.savePdfFile === 'function') {
+    const base64Data = await blobToBase64DataUrl(pdfBlob);
+    const res = await bridge.savePdfFile({
+      base64Data,
+      fileName: params.fileName,
+    });
+    if (res?.cancelled) {
+      return { status: 'cancelled', fileName: params.fileName };
+    }
+    if (res?.saved) {
+      return {
+        status: 'native',
+        location: res.location === 'downloads' ? 'downloads' : 'document_picker',
+        fileName: res.fileName || params.fileName,
+      };
+    }
+  }
+
+  triggerBlobDownload(pdfBlob, params.fileName);
+  return {
+    status: 'download',
+    location: 'browser',
+    fileName: params.fileName,
+  };
 }
 
 interface SaveFilePickerWindow extends Window {
