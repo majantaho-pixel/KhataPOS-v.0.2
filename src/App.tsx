@@ -11,7 +11,6 @@ import {
   X,
   ArrowRight,
   Settings,
-  Calculator,
   FileText,
   ArrowUpDown,
   Lock,
@@ -150,6 +149,7 @@ import { AddCustomerModal } from './components/AddCustomerModal';
 import { AuthGateModal } from './components/AuthGateModal';
 import { DeleteWarningModal } from './components/DeleteWarningModal';
 import { PopupCalculatorModal } from './components/PopupCalculatorModal';
+import { GlassCalculatorIcon } from './components/GlassCalculatorIcon';
 import { BrandMark, SplashLogo } from './components/SplashLogo';
 
 function loadInitialState(): KiranaAppState {
@@ -2180,7 +2180,7 @@ export default function App() {
                     : 'khata-surface-muted hover:opacity-90 text-slate-700 dark:text-slate-200'
                 }`}
               >
-                <Calculator className="w-4 h-4" />
+                <GlassCalculatorIcon className="w-5 h-5" active={calculatorOpen} />
               </button>
             )}
 

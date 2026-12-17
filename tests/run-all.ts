@@ -3600,7 +3600,7 @@ async function runTests(): Promise<void> {
     await test('Multi-Theme Color System preserves Emerald default, switches all 6 new palettes live, syncs Android system bars, and wires Floating Pill Navigation', async () => {
       const readSrc = (rel: string) => fs.readFileSync(path.resolve(process.cwd(), rel), 'utf8');
 
-      // 1. All 7 presets (Default Emerald + 6 new palettes) exist with exact anchor colors
+      // 1. All 7 presets (Default Emerald + 6 palettes) exist with exact anchor colors
       const ids = COLOR_THEME_PRESETS.map((p) => p.id);
       assert.deepEqual(ids, ['default', 'blue', 'violet', 'gold', 'turquoise', 'midnight', 'cream']);
       assert.equal(getColorThemePreset('turquoise').anchorHex, '#46F0D2');
@@ -4156,6 +4156,54 @@ async function runTests(): Promise<void> {
       );
       assert.ok(javaPluginSrc.includes('public void savePdfFile'));
       assert.ok(javaPluginSrc.includes('MediaStore.Downloads.EXTERNAL_CONTENT_URI'));
+    });
+
+    await test('Rose Crimson theme is completely removed (safely falls back to default) while Glassmorphic Calculator and Toolbar Icon remain intact', async () => {
+      const readSrc = (rel: string) => fs.readFileSync(path.resolve(process.cwd(), rel), 'utf8');
+
+      // 1. Rose Crimson is removed everywhere and any stored reference safely falls back to 'default'
+      assert.equal(COLOR_THEME_PRESETS.some((p) => (p.id as string) === 'rose_crimson' || p.name === 'Rose Crimson'), false);
+      assert.equal(normalizeAppColorTheme('rose_crimson'), 'default');
+
+      const empty = createEmptyStoreState();
+      const fallbackState = normalizeKiranaState({ ...empty, colorTheme: 'rose_crimson' as unknown as undefined });
+      assert.equal(fallbackState.colorTheme, 'default');
+
+      const cssSrc = readSrc('src/index.css');
+      assert.equal(cssSrc.includes('rose_crimson'), false);
+      assert.equal(readSrc('index.html').includes('rose_crimson'), false);
+      assert.equal(readSrc('android/app/src/main/AndroidManifest.xml').includes('RoseCrimson'), false);
+      assert.equal(readSrc('android/app/src/main/java/com/khatapos/app/ReceiptBridgePlugin.java').includes('rose_crimson'), false);
+
+      // 2. Glassmorphic Calculator CSS (Light & Dark frosted glass + theme-accented uniform operators)
+      for (const cls of [
+        '.khata-calc-glass',
+        'html.dark .khata-calc-glass',
+        '.khata-calc-display-glass',
+        'html.dark .khata-calc-display-glass',
+        '.khata-calc-key-num',
+        '.khata-calc-key-fn',
+        '.khata-calc-key-op',
+        '.khata-calc-key-eq',
+      ]) {
+        assert.ok(cssSrc.includes(cls), `Missing calculator glassmorphism style ${cls}`);
+      }
+
+      const calcSrc = readSrc('src/components/PopupCalculatorModal.tsx');
+      assert.ok(calcSrc.includes('khata-calc-glass'));
+      assert.ok(calcSrc.includes('khata-calc-display-glass'));
+      assert.ok(calcSrc.includes('khata-calc-key-eq'));
+      const opMatches = calcSrc.match(/khata-calc-key-op/g) ?? [];
+      assert.equal(opMatches.length, 5);
+
+      // 3. Glass Calculator Toolbar Icon replaces Lucide Calculator in App.tsx top bar cleanly
+      const glassIconSrc = readSrc('src/components/GlassCalculatorIcon.tsx');
+      assert.ok(glassIconSrc.includes('--khata-accent'));
+      assert.ok(glassIconSrc.includes('useId'));
+
+      const appSrc = readSrc('src/App.tsx');
+      assert.ok(appSrc.includes('<GlassCalculatorIcon'));
+      assert.equal(appSrc.includes('<Calculator className='), false);
     });
 
     console.log(`\nAll ${passed} KhataPOS automated tests passed!`);
