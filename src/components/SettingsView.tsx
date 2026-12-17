@@ -28,6 +28,7 @@ import {
   Sun,
   Moon,
   Smartphone,
+  Volume2,
 } from 'lucide-react';
 import {
   AppDensity,
@@ -94,6 +95,7 @@ interface SettingsViewProps {
   language: AppLanguage;
   appearanceDensity: AppDensity;
   showPopupCalculator: boolean;
+  clickSoundEnabled: boolean;
   security: SecuritySettings;
   securityConfigured?: boolean;
   products: Product[];
@@ -117,6 +119,7 @@ interface SettingsViewProps {
   onUpdateLanguage: (lang: AppLanguage) => void;
   onUpdateAppearanceDensity: (density: AppDensity) => void;
   onUpdateShowPopupCalculator: (show: boolean) => void;
+  onUpdateClickSoundEnabled: (enabled: boolean) => void;
   onUpdateSecurity: (next: SecuritySettings) => void;
   onLockNow: () => void;
   onReplaySplash: () => void;
@@ -145,6 +148,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   language,
   appearanceDensity,
   showPopupCalculator,
+  clickSoundEnabled,
   security,
   securityConfigured = true,
   products,
@@ -165,6 +169,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onUpdateLanguage,
   onUpdateAppearanceDensity,
   onUpdateShowPopupCalculator,
+  onUpdateClickSoundEnabled,
   onUpdateSecurity,
   onLockNow,
   onReplaySplash,
@@ -1321,6 +1326,38 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   <span
                     className={`pointer-events-none inline-block h-6 w-6 transform rounded-full bg-white shadow-sm transition duration-200 ${
                       showPopupCalculator ? 'translate-x-5' : 'translate-x-0'
+                    }`}
+                  />
+                </button>
+              </div>
+
+              {/* Click Sound Toggle */}
+              <div className="pt-3 border-t border-slate-100 dark:border-[#1e2936] flex items-center justify-between gap-3">
+                <div className="flex items-start gap-3">
+                  <div className="w-9 h-9 rounded-xl bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 flex items-center justify-center shrink-0 mt-0.5">
+                    <Volume2 className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <div className="text-sm font-bold text-slate-900 dark:text-slate-100">Click Sound</div>
+                    <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                      Play a subtle sound whenever an interactive element is tapped.
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={clickSoundEnabled}
+                  aria-label="Click Sound"
+                  data-skip-global-click-sound="true"
+                  onClick={() => onUpdateClickSoundEnabled(!clickSoundEnabled)}
+                  className={`relative inline-flex h-7 w-12 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 focus:outline-none focus:ring-2 focus:ring-emerald-600 ${
+                    clickSoundEnabled ? 'bg-emerald-600' : 'bg-slate-300 dark:bg-[#2c3b4e]'
+                  }`}
+                >
+                  <span
+                    className={`pointer-events-none inline-block h-6 w-6 transform rounded-full bg-white shadow-sm transition duration-200 ${
+                      clickSoundEnabled ? 'translate-x-5' : 'translate-x-0'
                     }`}
                   />
                 </button>

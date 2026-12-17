@@ -111,3 +111,59 @@
     page-break-after: always;
   }
 }
+
+/* Universal Android-style Touch Ripple & Pressed Highlight (non-intrusive fixed overlay) */
+.khata-ripple-host {
+  position: fixed;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 9999;
+  transition: background-color 110ms ease-out, opacity 150ms ease-out;
+  will-change: opacity;
+}
+
+.khata-ripple-host[data-pressing='true'] {
+  background-color: var(--khata-press-color, rgba(15, 23, 42, 0.055));
+}
+
+.khata-ripple-host-leaving {
+  opacity: 0;
+}
+
+.khata-ripple-wave {
+  position: absolute;
+  border-radius: 9999px;
+  pointer-events: none;
+  transform: scale(0);
+  opacity: 0.92;
+  animation: khata-ripple-expand 380ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform, opacity;
+}
+
+@keyframes khata-ripple-expand {
+  0% {
+    transform: scale(0);
+    opacity: 0.92;
+  }
+  70% {
+    transform: scale(1);
+    opacity: 0.55;
+  }
+  100% {
+    transform: scale(1.06);
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .khata-ripple-wave {
+    animation-duration: 180ms;
+  }
+}
+
+@media print {
+  .khata-ripple-host {
+    display: none !important;
+  }
+}
+

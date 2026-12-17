@@ -100,6 +100,14 @@ import {
   subscribeToSystemThemeChange,
   THEME_PREFERENCE_STORAGE_KEY,
 } from '../src/utils/themeManager.ts';
+import {
+  CLICK_SOUND_STORAGE_KEY,
+  findInteractiveFeedbackTarget,
+  isClickSoundEnabledSync,
+  readStoredClickSoundEnabled,
+  resetClickFeedbackCacheForTests,
+  saveStoredClickSoundEnabled,
+} from '../src/utils/clickFeedback.ts';
 import type { Bill, Customer, Product, StockLot } from '../src/types.ts';
 
 // Tiny valid 1x1 JPEG base64 sample for fast attachment sync/binary/object-storage tests
@@ -3321,6 +3329,120 @@ async function runTests(): Promise<void> {
         assert.equal(src.includes('#FEF1F2'), false, `${other} should remain untouched`);
         assert.equal(src.includes('#F0F9F3'), false, `${other} should remain untouched`);
       }
+    });
+
+    await test('Universal Click Feedback targets interactive elements cleanly, defaults Click Sound ON, persists toggle across launches, and works offline', async () => {
+      const storageBacking = new Map<string, string>();
+      const prevStorage = (globalThis as { localStorage?: Storage }).localStorage;
+      (globalThis as { localStorage: Storage }).localStorage = {
+        get length() {
+          return storageBacking.size;
+        },
+        clear: () => storageBacking.clear(),
+        getItem: (k: string) => (storageBacking.has(k) ? storageBacking.get(k)! : null),
+        key: (i: number) => Array.from(storageBacking.keys())[i] ?? null,
+        removeItem: (k: string) => {
+          storageBacking.delete(k);
+        },
+        setItem: (k: string, v: string) => {
+          storageBacking.set(k, String(v));
+        },
+      };
+
+      try {
+        resetClickFeedbackCacheForTests();
+        // Default state must be ON
+        assert.equal(readStoredClickSoundEnabled(), true);
+        assert.equal(isClickSoundEnabledSync(), true);
+
+        // Toggling OFF updates immediate sync state & persists cleanly
+        assert.equal(saveStoredClickSoundEnabled(false), false);
+        assert.equal(storageBacking.get(CLICK_SOUND_STORAGE_KEY), 'false');
+        assert.equal(isClickSoundEnabledSync(), false);
+
+        // Simulated restart reads persisted OFF value
+        resetClickFeedbackCacheForTests();
+        assert.equal(readStoredClickSoundEnabled(), false);
+
+        // Toggling ON persists & updates immediately
+        assert.equal(saveStoredClickSoundEnabled(true), true);
+        assert.equal(storageBacking.get(CLICK_SOUND_STORAGE_KEY), 'true');
+        assert.equal(isClickSoundEnabledSync(), true);
+
+        // Invalid stored strings fall back safely to ON
+        storageBacking.set(CLICK_SOUND_STORAGE_KEY, 'corrupted-value');
+        resetClickFeedbackCacheForTests();
+        assert.equal(readStoredClickSoundEnabled(), true);
+      } finally {
+        if (prevStorage === undefined) {
+          delete (globalThis as { localStorage?: Storage }).localStorage;
+        } else {
+          (globalThis as { localStorage: Storage }).localStorage = prevStorage;
+        }
+        resetClickFeedbackCacheForTests();
+      }
+
+      // Interactive target resolution & exclusions
+      const createMockEl = (opts: {
+        interactive?: boolean;
+        disabled?: boolean;
+        ariaDisabled?: boolean;
+        noRipple?: boolean;
+        rect?: { width: number; height: number; left: number; top: number };
+      }) => {
+        const el: Record<string, unknown> = {
+          hasAttribute: (name: string) => (name === 'disabled' ? Boolean(opts.disabled) : false),
+          getAttribute: (name: string) => {
+            if (name === 'aria-disabled') return opts.ariaDisabled ? 'true' : null;
+            if (name === 'data-no-ripple') return opts.noRipple ? 'true' : null;
+            return null;
+          },
+          disabled: Boolean(opts.disabled),
+          getBoundingClientRect: () =>
+            opts.rect || { width: 120, height: 44, left: 10, top: 20 },
+        };
+        el.closest = (selector: string) => {
+          if (selector === '[data-no-ripple="true"]') return opts.noRipple ? ({} as Element) : null;
+          return opts.interactive ? (el as unknown as Element) : null;
+        };
+        return el;
+      };
+      const btnEl = createMockEl({ interactive: true });
+      assert.equal(findInteractiveFeedbackTarget(btnEl as unknown as EventTarget, { width: 400, height: 800 }), btnEl);
+
+      const nonInteractive = createMockEl({ interactive: false });
+      assert.equal(findInteractiveFeedbackTarget(nonInteractive as unknown as EventTarget, { width: 400, height: 800 }), null);
+
+      const disabledBtn = createMockEl({ interactive: true, disabled: true });
+      assert.equal(findInteractiveFeedbackTarget(disabledBtn as unknown as EventTarget, { width: 400, height: 800 }), null);
+
+      const fullScreenOverlay = createMockEl({
+        interactive: true,
+        rect: { width: 400, height: 800, left: 0, top: 0 },
+      });
+      assert.equal(
+        findInteractiveFeedbackTarget(fullScreenOverlay as unknown as EventTarget, { width: 400, height: 800 }),
+        null
+      );
+
+      const readSrc = (rel: string) => fs.readFileSync(path.resolve(process.cwd(), rel), 'utf8');
+      const clickSrc = readSrc('src/utils/clickFeedback.ts');
+      const cssSrc = readSrc('src/index.css');
+      const settingsSrc = readSrc('src/components/SettingsView.tsx');
+      const appSrc = readSrc('src/App.tsx');
+
+      assert.equal(clickSrc.includes('http://'), false);
+      assert.equal(clickSrc.includes('https://'), false);
+      assert.ok(clickSrc.includes('AudioContext'));
+      assert.ok(cssSrc.includes('.khata-ripple-host'));
+      assert.ok(cssSrc.includes('.khata-ripple-wave'));
+      assert.ok(cssSrc.includes('@keyframes khata-ripple-expand'));
+      assert.ok(settingsSrc.includes('Click Sound'));
+      assert.ok(settingsSrc.includes('Play a subtle sound whenever an interactive element is tapped.'));
+      assert.ok(settingsSrc.includes('aria-label="Click Sound"'));
+      assert.ok(settingsSrc.includes('data-skip-global-click-sound="true"'));
+      assert.ok(appSrc.includes('initUniversalClickFeedback'));
+      assert.ok(appSrc.includes('clickSoundEnabled={clickSoundEnabled}'));
     });
 
     console.log(`\nAll ${passed} KhataPOS automated tests passed!`);

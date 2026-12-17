@@ -46,6 +46,12 @@ import {
   subscribeToSystemThemeChange,
 } from './utils/themeManager';
 import {
+  initUniversalClickFeedback,
+  playClickSound,
+  readStoredClickSoundEnabled,
+  saveStoredClickSoundEnabled,
+} from './utils/clickFeedback';
+import {
   STORAGE_KEY,
   LEGACY_STORAGE_KEY,
   createEmptyStoreState,
@@ -253,6 +259,9 @@ export default function App() {
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const [systemPrefersDark, setSystemPrefersDark] = useState<boolean>(() => getSystemPrefersDark());
+  const [clickSoundEnabled, setClickSoundEnabled] = useState<boolean>(() =>
+    readStoredClickSoundEnabled()
+  );
 
   const offline = simulatedOffline || browserOffline;
   const securityConfigured = isSecurityConfigured(state.security);
@@ -260,6 +269,10 @@ export default function App() {
 
   useEffect(() => {
     return subscribeToSystemThemeChange(setSystemPrefersDark);
+  }, []);
+
+  useEffect(() => {
+    return initUniversalClickFeedback();
   }, []);
 
   useEffect(() => {
@@ -1787,6 +1800,15 @@ export default function App() {
     showToast(showPopupCalculator ? 'Popup Calculator shown in header' : 'Popup Calculator hidden');
   };
 
+  const handleUpdateClickSoundEnabled = (enabled: boolean) => {
+    const clean = saveStoredClickSoundEnabled(enabled);
+    setClickSoundEnabled(clean);
+    if (clean) {
+      playClickSound(true);
+    }
+    showToast(clean ? 'Click sound enabled' : 'Click sound muted');
+  };
+
   const handleUpdatePosSortMode = (posSortMode: PosSortMode) => {
     persistState({ ...stateRef.current, posSortMode }, true);
   };
@@ -2535,6 +2557,7 @@ export default function App() {
               language={language}
               appearanceDensity={appearanceDensity}
               showPopupCalculator={showPopupCalculator}
+              clickSoundEnabled={clickSoundEnabled}
               security={state.security || {}}
               securityConfigured={securityConfigured}
               products={state.products}
@@ -2555,6 +2578,7 @@ export default function App() {
               onUpdateLanguage={handleUpdateLanguage}
               onUpdateAppearanceDensity={handleUpdateAppearanceDensity}
               onUpdateShowPopupCalculator={handleUpdateShowPopupCalculator}
+              onUpdateClickSoundEnabled={handleUpdateClickSoundEnabled}
               onUpdateSecurity={handleUpdateSecurity}
               onLockNow={() => {
                 setProtectedTabUnlocked(false);
