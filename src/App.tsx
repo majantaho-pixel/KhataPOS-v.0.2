@@ -134,7 +134,6 @@ import { AttachmentPreviewModal } from './components/AttachmentPreviewModal';
 import { AppUpdateModal } from './components/AppUpdateModal';
 import {
   checkForAppUpdate,
-  startNativeOtaDeltaUpdate,
   type UpdateCheckResult,
 } from './utils/appUpdater';
 import { KhataView } from './components/KhataView';
@@ -245,8 +244,6 @@ export default function App() {
   const [calculatorOpen, setCalculatorOpen] = useState<boolean>(false);
   const [autoUpdateLaunchResult, setAutoUpdateLaunchResult] = useState<UpdateCheckResult | null>(null);
   const startupAutoUpdateCheckedRef = useRef<boolean>(false);
-  const cartLengthRef = useRef<number>(0);
-  cartLengthRef.current = cart.length;
   const [protectedWorkflow, setProtectedWorkflow] = useState<ProtectedWorkflow>(null);
   const authProofRef = useRef<VerifiedActionProof | null>(null);
   const [pendingTxAuth, setPendingTxAuth] = useState<PendingTxAuthRequest | null>(null);
@@ -372,7 +369,7 @@ export default function App() {
     };
   }, [state.cloudServerUrl]);
 
-  // Silent one-time Auto Update check from main source on native Android app launch
+  // Silent one-time metadata check on native Android app launch (never downloads APK automatically)
   useEffect(() => {
     if (showSplash || (isAppLocked && securityConfigured)) return;
     if (simulatedOffline || browserOffline) return;
@@ -387,31 +384,20 @@ export default function App() {
         if (
           result.installedInfo.isNativeAndroid &&
           result.installedInfo.nativePluginAvailable &&
-          result.updateAvailable
+          result.updateAvailable &&
+          result.updateKind !== 'none'
         ) {
-          if (result.updateKind === 'ota_delta' && result.otaManifest) {
-            if (cartLengthRef.current === 0) {
-              const otaRes = await startNativeOtaDeltaUpdate(
-                result.otaManifest,
-                result.bundleZipAsset
-              );
-              if (!cancelled && otaRes.applied) {
-                showToast('App updated in background');
-              }
-            }
-          } else if (result.updateKind === 'native_apk' && result.apkAsset) {
-            setAutoUpdateLaunchResult(result);
-          }
+          setAutoUpdateLaunchResult(result);
         }
       } catch {
-        // Silent background check never blocks or interrupts offline/POS usage
+        // Silent background metadata check never blocks or interrupts offline/POS usage
       }
     })();
 
     return () => {
       cancelled = true;
     };
-  }, [showSplash, isAppLocked, securityConfigured, simulatedOffline, browserOffline, showToast]);
+  }, [showSplash, isAppLocked, securityConfigured, simulatedOffline, browserOffline]);
 
   // Automatic full backup once per genuine app launch (singleton guard prevents duplicates)
   useEffect(() => {

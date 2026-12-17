@@ -7,6 +7,7 @@ export interface GitHubReleaseAsset {
   size: number;
   updated_at: string;
   content_type?: string;
+  digest?: string | null;
 }
 
 export interface GitHubReleasePayload {
@@ -33,6 +34,7 @@ export interface OtaManifest {
   buildNumber: number;
   minNativeVersionCode: number;
   nativeCompatHash?: string;
+  apkSha256?: string;
   bundleHash: string;
   publishedAt: string;
   totalBytes: number;
@@ -100,6 +102,7 @@ export interface ParsedReleaseMetadata {
   semver: [number, number, number] | null;
   buildNumber: number | null;
   versionLabel: string;
+  apkSha256: string | null;
 }
 
 export type UpdateKind = 'ota_delta' | 'native_apk' | 'pwa_sw' | 'none';
@@ -111,6 +114,10 @@ export interface UpdateCheckResult {
   reason: string;
   currentVersionLabel: string;
   latestVersionLabel: string;
+  installedVersionCode?: number;
+  latestVersionCode?: number | null;
+  isInstalledNewer?: boolean;
+  apkSha256?: string | null;
   publishedAt: string | null;
   releaseUrl: string;
   releaseNotes: string;
@@ -152,16 +159,24 @@ interface AppUpdaterNativePlugin {
     expectedSize?: number;
     assetId?: number;
     releaseTag?: string;
+    expectedVersionCode?: number;
+    expectedSha256?: string;
   }): Promise<{
     started?: boolean;
     needsInstallPermission?: boolean;
     downloaded?: boolean;
+    reusedCache?: boolean;
     archiveVersionCode?: number;
   }>;
-  installCachedApk(): Promise<{
+  installCachedApk(opts?: {
+    assetId?: number;
+    expectedVersionCode?: number;
+    expectedSha256?: string;
+  }): Promise<{
     started?: boolean;
     needsInstallPermission?: boolean;
     downloaded?: boolean;
+    reusedCache?: boolean;
     archiveVersionCode?: number;
   }>;
   cancelDownload(): Promise<{ cancelled?: boolean }>;
@@ -230,6 +245,12 @@ export function compareSemverTuples(
   return 0;
 }
 
+export function extractAssetSha256(asset: GitHubReleaseAsset | null | undefined): string | null {
+  if (!asset || typeof asset.digest !== 'string') return null;
+  const match = /^sha256:([a-f0-9]{64})$/i.exec(asset.digest.trim());
+  return match ? match[1].toLowerCase() : null;
+}
+
 export function parseReleaseVersionMetadata(
   release: Pick<GitHubReleasePayload, 'tag_name' | 'name' | 'body'>
 ): ParsedReleaseMetadata {
@@ -251,6 +272,12 @@ export function parseReleaseVersionMetadata(
     }
   }
 
+  let apkSha256: string | null = null;
+  const shaMatch = /APK\s*SHA-?256\s*:\s*`?([a-f0-9]{64})`?/i.exec(body);
+  if (shaMatch) {
+    apkSha256 = shaMatch[1].toLowerCase();
+  }
+
   const versionLabel = semver
     ? `v${semver[0]}.${semver[1]}.${semver[2]}`
     : buildNumber
@@ -261,6 +288,7 @@ export function parseReleaseVersionMetadata(
     semver,
     buildNumber,
     versionLabel,
+    apkSha256,
   };
 }
 
@@ -401,130 +429,68 @@ export function evaluateUpdateStatus(params: {
   const { repo, installed, release = null, otaManifest = null, pwaHasWaitingUpdate = false } = params;
   const apkAsset = pickApkReleaseAsset(release?.assets);
   const bundleZipAsset = pickBundleZipAsset(release?.assets);
-  const meta = release ? parseReleaseVersionMetadata(release) : {
-    semver: otaManifest ? parseSemverTuple(otaManifest.versionName) : null,
-    buildNumber: otaManifest ? otaManifest.buildNumber : null,
-    versionLabel: otaManifest ? `v${otaManifest.versionName}` : 'Latest',
-  };
+  const meta = release
+    ? parseReleaseVersionMetadata(release)
+    : {
+        semver: otaManifest ? parseSemverTuple(otaManifest.versionName) : null,
+        buildNumber: otaManifest ? otaManifest.buildNumber : null,
+        versionLabel: otaManifest ? `v${otaManifest.versionName}` : 'Latest',
+        apkSha256: null,
+      };
 
-  const effectiveVersionName = installed.activeOtaVersionName || installed.versionName;
-  const effectiveBuildNumber = Math.max(
-    installed.versionCode || 0,
-    installed.activeOtaBuildNumber || 0
-  );
-  const installedSemver = parseSemverTuple(effectiveVersionName);
+  // Strict native Android validation always uses the real installed Android versionCode & versionName.
+  const installedVersionCode = Number(installed.versionCode || 0);
+  const installedSemver = parseSemverTuple(installed.versionName);
 
   const currentVersionLabel = installed.isNativeAndroid
-    ? `v${effectiveVersionName} (Build ${effectiveBuildNumber || 1})`
-    : `v${effectiveVersionName}`;
+    ? `v${installed.versionName} (Build ${installedVersionCode || 1})`
+    : `v${installed.versionName}`;
 
-  const latestBuildNumber = otaManifest?.buildNumber ?? meta.buildNumber;
-  const latestSemver = (otaManifest ? parseSemverTuple(otaManifest.versionName) : null) || meta.semver;
-  const latestVersionLabel = otaManifest
-    ? `v${otaManifest.versionName} (Build ${otaManifest.buildNumber})`
-    : meta.versionLabel;
+  // If a GitHub Release carries a newer buildNumber than a stale CDN-cached OTA manifest,
+  // ignore the stale manifest so the newer published build is never hidden.
+  const effectiveOtaManifest =
+    otaManifest && meta.buildNumber !== null && meta.buildNumber > otaManifest.buildNumber
+      ? null
+      : otaManifest;
+
+  const latestVersionCode =
+    effectiveOtaManifest?.buildNumber !== undefined
+      ? Math.max(effectiveOtaManifest.buildNumber, meta.buildNumber || 0)
+      : meta.buildNumber;
+  const latestSemver =
+    (effectiveOtaManifest ? parseSemverTuple(effectiveOtaManifest.versionName) : null) || meta.semver;
+  const latestVersionLabel = effectiveOtaManifest
+    ? `v${effectiveOtaManifest.versionName} (Build ${effectiveOtaManifest.buildNumber})`
+    : meta.semver && meta.buildNumber !== null
+      ? `v${meta.semver[0]}.${meta.semver[1]}.${meta.semver[2]} (Build ${meta.buildNumber})`
+      : meta.versionLabel;
+
+  const apkSha256 =
+    extractAssetSha256(apkAsset) ||
+    (typeof effectiveOtaManifest?.apkSha256 === 'string' && /^[a-f0-9]{64}$/i.test(effectiveOtaManifest.apkSha256)
+      ? effectiveOtaManifest.apkSha256.toLowerCase()
+      : null) ||
+    meta.apkSha256;
 
   const baseResult: Omit<UpdateCheckResult, 'updateAvailable' | 'updateKind' | 'reason'> = {
     repo,
     currentVersionLabel,
     latestVersionLabel,
-    publishedAt: otaManifest?.publishedAt || apkAsset?.updated_at || release?.published_at || null,
+    installedVersionCode,
+    latestVersionCode,
+    isInstalledNewer: false,
+    apkSha256,
+    publishedAt:
+      effectiveOtaManifest?.publishedAt || apkAsset?.updated_at || release?.published_at || null,
     releaseUrl: release?.html_url || `https://github.com/${repo}/releases`,
     releaseNotes: String(release?.body || '').trim(),
     apkAsset,
     bundleZipAsset,
-    otaManifest,
+    otaManifest: effectiveOtaManifest,
     installedInfo: installed,
   };
 
-  // A. Native Android with OTA Delta Support (default path — downloads ONLY changed files)
-  if (installed.isNativeAndroid && installed.otaSupported && otaManifest) {
-    // Always compare installed vs latest version and build first so matching or older
-    // releases never trigger APK/OTA downloads on nativeCompatHash or timestamp differences.
-    const semverCmp =
-      latestSemver && installedSemver
-        ? compareSemverTuples(latestSemver, installedSemver)
-        : 0;
-    const hasNewerBuild = otaManifest.buildNumber > effectiveBuildNumber;
-    const hasOlderBuild =
-      effectiveBuildNumber > 0 && otaManifest.buildNumber < effectiveBuildNumber;
-    const isSameOrOlderRelease =
-      hasOlderBuild ||
-      (effectiveBuildNumber > 0 &&
-        otaManifest.buildNumber === effectiveBuildNumber &&
-        semverCmp <= 0);
-
-    if (isSameOrOlderRelease) {
-      return {
-        ...baseResult,
-        updateAvailable: false,
-        updateKind: 'none',
-        reason: 'App is already up to date.',
-      };
-    }
-
-    const nativeCompatMismatch = Boolean(
-      otaManifest.nativeCompatHash &&
-      installed.nativeCompatHash &&
-      otaManifest.nativeCompatHash.toLowerCase() !== installed.nativeCompatHash.toLowerCase()
-    );
-    const hasNewerApkBuild = otaManifest.buildNumber > (installed.versionCode || 0);
-    // Require a full APK update only if release build is newer AND native Java/Gradle/plugins changed or minNativeVersionCode bumped
-    if (
-      hasNewerApkBuild &&
-      (otaManifest.minNativeVersionCode > (installed.versionCode || 1) || nativeCompatMismatch)
-    ) {
-      if (!apkAsset) {
-        return {
-          ...baseResult,
-          updateAvailable: false,
-          updateKind: 'none',
-          reason: 'A native Android update is pending publication.',
-        };
-      }
-      return {
-        ...baseResult,
-        updateAvailable: true,
-        updateKind: 'native_apk',
-        reason: nativeCompatMismatch
-          ? 'Native Android components changed — updating APK in-place while preserving all store & Khata data.'
-          : `Native Android Build ${otaManifest.minNativeVersionCode} is required for this update.`,
-      };
-    }
-
-    if (
-      installed.activeOtaBundleHash &&
-      installed.activeOtaBundleHash.toLowerCase() === otaManifest.bundleHash.toLowerCase()
-    ) {
-      return {
-        ...baseResult,
-        updateAvailable: false,
-        updateKind: 'none',
-        reason: 'App is already up to date.',
-      };
-    }
-
-    const isNewerSemverSameBuild =
-      otaManifest.buildNumber === effectiveBuildNumber && semverCmp > 0;
-
-    if (hasNewerBuild || isNewerSemverSameBuild) {
-      return {
-        ...baseResult,
-        updateAvailable: true,
-        updateKind: 'ota_delta',
-        reason: `Update v${otaManifest.versionName} (Build #${otaManifest.buildNumber}) is ready — only changed files will download in background.`,
-      };
-    }
-
-    return {
-      ...baseResult,
-      updateAvailable: false,
-      updateKind: 'none',
-      reason: 'App is already up to date.',
-    };
-  }
-
-  // B. Web / PWA browser path — incremental Service Worker update (never downloads full APK)
+  // Web / PWA browser path — incremental Service Worker update (never downloads full APK)
   if (!installed.isNativeAndroid) {
     if (pwaHasWaitingUpdate) {
       return {
@@ -550,7 +516,99 @@ export function evaluateUpdateStatus(params: {
     };
   }
 
-  // C. Native Android legacy/fallback path (older pre-OTA APK or release without OTA manifest)
+  // Native Android strict numeric versionCode comparison
+  if (latestVersionCode !== null && installedVersionCode > 0) {
+    if (latestVersionCode < installedVersionCode) {
+      return {
+        ...baseResult,
+        updateAvailable: false,
+        updateKind: 'none',
+        isInstalledNewer: true,
+        reason: 'Installed version is newer than the published version.',
+      };
+    }
+
+    if (latestVersionCode === installedVersionCode) {
+      return {
+        ...baseResult,
+        updateAvailable: false,
+        updateKind: 'none',
+        isInstalledNewer: false,
+        reason: 'App is already up to date.',
+      };
+    }
+
+    // latestVersionCode > installedVersionCode: a newer build is published
+    if (installed.otaSupported && effectiveOtaManifest) {
+      const nativeCompatMismatch = Boolean(
+        effectiveOtaManifest.nativeCompatHash &&
+        installed.nativeCompatHash &&
+        effectiveOtaManifest.nativeCompatHash.toLowerCase() !==
+          installed.nativeCompatHash.toLowerCase()
+      );
+      const needsNativeApk =
+        nativeCompatMismatch || effectiveOtaManifest.minNativeVersionCode > installedVersionCode;
+
+      if (needsNativeApk) {
+        if (!apkAsset) {
+          return {
+            ...baseResult,
+            updateAvailable: false,
+            updateKind: 'none',
+            reason: 'A native Android update is pending publication.',
+          };
+        }
+        return {
+          ...baseResult,
+          updateAvailable: true,
+          updateKind: 'native_apk',
+          reason: nativeCompatMismatch
+            ? 'Native Android components changed — updating APK in-place while preserving all store & Khata data.'
+            : `Native Android Build ${effectiveOtaManifest.minNativeVersionCode} is required for this update.`,
+        };
+      }
+
+      if (
+        installed.activeOtaBundleHash &&
+        installed.activeOtaBundleHash.toLowerCase() ===
+          effectiveOtaManifest.bundleHash.toLowerCase() &&
+        (installed.activeOtaBuildNumber || 0) >= effectiveOtaManifest.buildNumber
+      ) {
+        return {
+          ...baseResult,
+          updateAvailable: false,
+          updateKind: 'none',
+          reason: 'App is already up to date.',
+        };
+      }
+
+      return {
+        ...baseResult,
+        updateAvailable: true,
+        updateKind: 'ota_delta',
+        reason: `Update v${effectiveOtaManifest.versionName} (Build #${effectiveOtaManifest.buildNumber}) is ready — only changed files will download.`,
+      };
+    }
+
+    // Direct / Legacy APK path when no OTA manifest applies
+    if (!apkAsset) {
+      return {
+        ...baseResult,
+        updateAvailable: false,
+        updateKind: 'none',
+        reason: 'Latest release does not contain an Android APK asset.',
+      };
+    }
+
+    return {
+      ...baseResult,
+      updateAvailable: true,
+      updateKind: 'native_apk',
+      reason: `New update ${latestVersionLabel} is available.`,
+    };
+  }
+
+  // Fallback only when release metadata lacks a numeric buildNumber / versionCode
   if (!apkAsset) {
     return {
       ...baseResult,
@@ -572,29 +630,6 @@ export function evaluateUpdateStatus(params: {
     };
   }
 
-  if (
-    latestBuildNumber !== null &&
-    effectiveBuildNumber > 0
-  ) {
-    if (latestBuildNumber > effectiveBuildNumber) {
-      const label = latestSemver
-        ? `v${latestSemver[0]}.${latestSemver[1]}.${latestSemver[2]} (Build ${latestBuildNumber})`
-        : `Build #${latestBuildNumber}`;
-      return {
-        ...baseResult,
-        updateAvailable: true,
-        updateKind: 'native_apk',
-        reason: `New update ${label} is available.`,
-      };
-    }
-    return {
-      ...baseResult,
-      updateAvailable: false,
-      updateKind: 'none',
-      reason: 'App is already up to date.',
-    };
-  }
-
   if (latestSemver && installedSemver) {
     const cmp = compareSemverTuples(latestSemver, installedSemver);
     if (cmp > 0) {
@@ -605,14 +640,21 @@ export function evaluateUpdateStatus(params: {
         reason: `New version ${latestVersionLabel} is available.`,
       };
     }
-    if (cmp <= 0) {
+    if (cmp < 0) {
       return {
         ...baseResult,
         updateAvailable: false,
         updateKind: 'none',
-        reason: 'App is already up to date.',
+        isInstalledNewer: true,
+        reason: 'Installed version is newer than the published version.',
       };
     }
+    return {
+      ...baseResult,
+      updateAvailable: false,
+      updateKind: 'none',
+      reason: 'App is already up to date.',
+    };
   }
 
   if (installed.lastUpdateTime > 0 && release) {
@@ -823,122 +865,135 @@ export async function applyPwaIncrementalUpdate(): Promise<boolean> {
   }
 }
 
+let inFlightUpdateCheck: Promise<UpdateCheckResult> | null = null;
+let inFlightApkDownload: Promise<{
+  started: boolean;
+  needsInstallPermission: boolean;
+  downloaded: boolean;
+  reusedCache: boolean;
+}> | null = null;
+
 export async function checkForAppUpdate(
   repoOverride?: string
 ): Promise<UpdateCheckResult> {
-  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-    throw new Error(
-      'Internet connection is required to check for updates. Local billing and Khata continue working offline.'
-    );
+  if (inFlightUpdateCheck) {
+    return inFlightUpdateCheck;
   }
 
-  const repo = repoOverride?.trim() || resolveConfiguredUpdateRepo();
-  const installed = await getInstalledAppInfo();
-
-  const [liveManifest, pwaWaiting] = await Promise.all([
-    fetchLiveOtaManifest(repo),
-    installed.isNativeAndroid ? Promise.resolve(false) : checkPwaServiceWorkerWaiting(),
-  ]);
-
-  let otaManifest: OtaManifest | null = liveManifest;
-  let latestRelease: GitHubReleasePayload | null = null;
-
-  try {
-    const latestRes = await fetchJsonWithTimeout(
-      `https://api.github.com/repos/${repo}/releases/latest`
-    );
-
-    if (latestRes.ok) {
-      const candidate = (await latestRes.json()) as GitHubReleasePayload;
-      if (pickApkReleaseAsset(candidate.assets) || pickOtaManifestAsset(candidate.assets)) {
-        latestRelease = candidate;
-      }
-    } else if ((latestRes.status === 403 || latestRes.status === 429) && !otaManifest) {
-      throw new Error(
-        'GitHub update check is temporarily rate-limited. Please wait a minute and try again.'
-      );
+  inFlightUpdateCheck = (async () => {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      throw new Error('Unable to check for updates. Please try again.');
     }
 
-    if (!latestRelease && !otaManifest) {
-      const listRes = await fetchJsonWithTimeout(
-        `https://api.github.com/repos/${repo}/releases?per_page=10`
-      );
-      if (listRes.status === 403 || listRes.status === 429) {
-        throw new Error(
-          'GitHub update check is temporarily rate-limited. Please wait a minute and try again.'
-        );
-      }
-      if (listRes.status === 404) {
-        throw new Error(
-          `Update repository (${repo}) or releases could not be found on GitHub.`
-        );
-      }
-      if (!listRes.ok) {
-        throw new Error(
-          `GitHub Releases returned status ${listRes.status}. Please try again later.`
-        );
-      }
-      const releases = (await listRes.json()) as GitHubReleasePayload[];
-      const match = (Array.isArray(releases) ? releases : []).find(
-        (rel) =>
-          rel &&
-          !rel.draft &&
-          (pickApkReleaseAsset(rel.assets) !== null || pickOtaManifestAsset(rel.assets) !== null)
-      );
-      if (!match) {
-        throw new Error(
-          'No published update was found on the update source yet.'
-        );
-      }
-      latestRelease = match;
-    }
+    const repo = repoOverride?.trim() || resolveConfiguredUpdateRepo();
+    const installed = await getInstalledAppInfo();
 
-    if (!otaManifest && latestRelease) {
-      const releaseManifestAsset = pickOtaManifestAsset(latestRelease.assets);
-      if (releaseManifestAsset) {
-        try {
-          const assetRes = await fetchJsonWithTimeout(
-            releaseManifestAsset.browser_download_url,
-            10_000,
-            'application/json'
+    const [liveManifest, pwaWaiting] = await Promise.all([
+      fetchLiveOtaManifest(repo),
+      installed.isNativeAndroid ? Promise.resolve(false) : checkPwaServiceWorkerWaiting(),
+    ]);
+
+    let otaManifest: OtaManifest | null = liveManifest;
+    let latestRelease: GitHubReleasePayload | null = null;
+
+    try {
+      const latestRes = await fetchJsonWithTimeout(
+        `https://api.github.com/repos/${repo}/releases/latest`
+      );
+
+      if (latestRes.ok) {
+        const candidate = (await latestRes.json()) as GitHubReleasePayload;
+        if (pickApkReleaseAsset(candidate.assets) || pickOtaManifestAsset(candidate.assets)) {
+          latestRelease = candidate;
+        }
+      } else if ((latestRes.status === 403 || latestRes.status === 429) && !otaManifest) {
+        throw new Error('Unable to check for updates. Please try again.');
+      }
+
+      if (!latestRelease) {
+        const listRes = await fetchJsonWithTimeout(
+          `https://api.github.com/repos/${repo}/releases?per_page=10`
+        );
+        if (!listRes.ok) {
+          if (!otaManifest) {
+            throw new Error('Unable to check for updates. Please try again.');
+          }
+        } else {
+          const releases = (await listRes.json()) as GitHubReleasePayload[];
+          const candidates = (Array.isArray(releases) ? releases : []).filter(
+            (rel) =>
+              rel &&
+              !rel.draft &&
+              (pickApkReleaseAsset(rel.assets) !== null || pickOtaManifestAsset(rel.assets) !== null)
           );
-          if (assetRes.ok) {
-            const parsed = await assetRes.json();
-            if (isValidOtaManifest(parsed)) {
-              otaManifest = parsed;
+          if (candidates.length > 0) {
+            // Pick the release with the highest published numeric buildNumber
+            latestRelease = candidates.reduce((best, current) => {
+              const bestBuild = parseReleaseVersionMetadata(best).buildNumber || 0;
+              const curBuild = parseReleaseVersionMetadata(current).buildNumber || 0;
+              return curBuild > bestBuild ? current : best;
+            }, candidates[0]);
+          } else if (!otaManifest) {
+            throw new Error('Unable to check for updates. Please try again.');
+          }
+        }
+      }
+
+      if (latestRelease) {
+        const releaseMeta = parseReleaseVersionMetadata(latestRelease);
+        const releaseHasNewerBuild =
+          releaseMeta.buildNumber !== null &&
+          otaManifest !== null &&
+          releaseMeta.buildNumber > otaManifest.buildNumber;
+
+        if (!otaManifest || releaseHasNewerBuild) {
+          const releaseManifestAsset = pickOtaManifestAsset(latestRelease.assets);
+          if (releaseManifestAsset) {
+            try {
+              const assetRes = await fetchJsonWithTimeout(
+                releaseManifestAsset.browser_download_url,
+                10_000,
+                'application/json'
+              );
+              if (assetRes.ok) {
+                const parsed = await assetRes.json();
+                if (
+                  isValidOtaManifest(parsed) &&
+                  (!otaManifest || parsed.buildNumber >= otaManifest.buildNumber)
+                ) {
+                  otaManifest = parsed;
+                }
+              }
+            } catch {
+              // Optional manifest fallback
             }
           }
-        } catch {
-          // Optional manifest fallback
         }
       }
-    }
-  } catch (err) {
-    if (!otaManifest) {
-      if (err instanceof Error) {
-        if (err.name === 'AbortError') {
-          throw new Error(
-            'Update check timed out. Check your internet connection and try again.'
-          );
-        }
-        if (/failed to fetch|networkerror|load failed/i.test(err.message)) {
-          throw new Error(
-            'Unable to reach the update server. Please check your internet connection.'
-          );
-        }
-        throw err;
+    } catch {
+      if (!otaManifest && !latestRelease) {
+        throw new Error('Unable to check for updates. Please try again.');
       }
-      throw new Error('Unable to check for updates right now.');
     }
-  }
 
-  return evaluateUpdateStatus({
-    repo,
-    installed,
-    release: latestRelease,
-    otaManifest,
-    pwaHasWaitingUpdate: pwaWaiting,
-  });
+    if (!otaManifest && !latestRelease) {
+      throw new Error('Unable to check for updates. Please try again.');
+    }
+
+    return evaluateUpdateStatus({
+      repo,
+      installed,
+      release: latestRelease,
+      otaManifest,
+      pwaHasWaitingUpdate: pwaWaiting,
+    });
+  })();
+
+  try {
+    return await inFlightUpdateCheck;
+  } finally {
+    inFlightUpdateCheck = null;
+  }
 }
 
 export async function subscribeUpdateDownloadProgress(
@@ -992,28 +1047,61 @@ export async function startNativeOtaDeltaUpdate(
 
 export async function startNativeApkDownloadAndInstall(
   asset: GitHubReleaseAsset,
-  releaseTag?: string
+  releaseTag?: string,
+  options?: {
+    expectedVersionCode?: number | null;
+    expectedSha256?: string | null;
+  }
 ): Promise<{
   started: boolean;
   needsInstallPermission: boolean;
   downloaded: boolean;
+  reusedCache: boolean;
 }> {
+  if (inFlightApkDownload) {
+    return inFlightApkDownload;
+  }
+
   const { isNativeAndroid, plugin } = getCapacitorState();
   if (!isNativeAndroid || !plugin) {
     throw new Error('In-app APK installer is only available in the Android app.');
   }
-  const res = await plugin.downloadAndInstallApk({
-    url: asset.browser_download_url,
-    fileName: asset.name || 'KhataPOS.apk',
-    expectedSize: asset.size,
-    assetId: asset.id,
-    releaseTag,
-  });
-  return {
-    started: Boolean(res?.started),
-    needsInstallPermission: Boolean(res?.needsInstallPermission),
-    downloaded: Boolean(res?.downloaded),
-  };
+
+  inFlightApkDownload = (async () => {
+    try {
+      const res = await plugin.downloadAndInstallApk({
+        url: asset.browser_download_url,
+        fileName: asset.name || 'KhataPOS.apk',
+        expectedSize: asset.size,
+        assetId: asset.id,
+        releaseTag,
+        expectedVersionCode:
+          typeof options?.expectedVersionCode === 'number' && options.expectedVersionCode > 0
+            ? options.expectedVersionCode
+            : undefined,
+        expectedSha256:
+          typeof options?.expectedSha256 === 'string' && options.expectedSha256.trim()
+            ? options.expectedSha256.trim()
+            : extractAssetSha256(asset) || undefined,
+      });
+      return {
+        started: Boolean(res?.started),
+        needsInstallPermission: Boolean(res?.needsInstallPermission),
+        downloaded: Boolean(res?.downloaded),
+        reusedCache: Boolean(res?.reusedCache),
+      };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '';
+      if (/cancel|incompatible|signature|package name|not newer|checksum/i.test(msg)) {
+        throw err;
+      }
+      throw new Error('Download failed. Please try again.');
+    } finally {
+      inFlightApkDownload = null;
+    }
+  })();
+
+  return inFlightApkDownload;
 }
 
 export async function openAndroidInstallPermissionSettings(): Promise<{ granted: boolean }> {
@@ -1025,18 +1113,34 @@ export async function openAndroidInstallPermissionSettings(): Promise<{ granted:
   return { granted: Boolean(res?.granted) };
 }
 
-export async function installCachedAndroidApk(): Promise<{
+export async function installCachedAndroidApk(options?: {
+  assetId?: number;
+  expectedVersionCode?: number | null;
+  expectedSha256?: string | null;
+}): Promise<{
   started: boolean;
   needsInstallPermission: boolean;
+  reusedCache: boolean;
 }> {
   const { isNativeAndroid, plugin } = getCapacitorState();
   if (!isNativeAndroid || !plugin) {
     throw new Error('In-app APK installer is only available in the Android app.');
   }
-  const res = await plugin.installCachedApk();
+  const res = await plugin.installCachedApk({
+    assetId: options?.assetId,
+    expectedVersionCode:
+      typeof options?.expectedVersionCode === 'number' && options.expectedVersionCode > 0
+        ? options.expectedVersionCode
+        : undefined,
+    expectedSha256:
+      typeof options?.expectedSha256 === 'string' && options.expectedSha256.trim()
+        ? options.expectedSha256.trim()
+        : undefined,
+  });
   return {
     started: Boolean(res?.started),
     needsInstallPermission: Boolean(res?.needsInstallPermission),
+    reusedCache: Boolean(res?.reusedCache),
   };
 }
 

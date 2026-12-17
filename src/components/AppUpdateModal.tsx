@@ -78,7 +78,8 @@ export const AppUpdateModal: React.FC<AppUpdateModalProps> = ({
   const [preUpdateBackupResult, setPreUpdateBackupResult] =
     useState<PreUpdateSafetyBackupResult | null>(null);
   const mountedRef = useRef(true);
-  const autoStartTriggeredRef = useRef(false);
+  const checkInProgressRef = useRef(false);
+  const downloadActionLockRef = useRef(false);
   const installUnsubRef = useRef<(() => Promise<void>) | null>(null);
 
   useEffect(() => {
@@ -108,11 +109,18 @@ export const AppUpdateModal: React.FC<AppUpdateModalProps> = ({
         setInstallNote(ev.message || 'Update installed! All existing store & Khata data were preserved.');
         setPhase('installed');
       } else if (ev.status === 'error') {
-        setErrorMessage(ev.message || 'Android PackageInstaller could not complete the update.');
-        setPhase('error');
+        if (/cancel/i.test(ev.message || '')) {
+          setErrorMessage('');
+          setInstallNote('');
+          setPhase('available');
+          onNotify?.('Installation cancelled — downloaded APK saved for reuse.');
+        } else {
+          setErrorMessage(ev.message || 'Android PackageInstaller could not complete the update.');
+          setPhase('error');
+        }
       }
     });
-  }, []);
+  }, [onNotify]);
 
   const startDownloadAndInstall = useCallback(
     async (targetResult: UpdateCheckResult) => {
@@ -120,6 +128,11 @@ export const AppUpdateModal: React.FC<AppUpdateModalProps> = ({
         setPhase('up_to_date');
         return;
       }
+      if (downloadActionLockRef.current) {
+        return;
+      }
+      downloadActionLockRef.current = true;
+      try {
 
       // Best-effort pre-update safety backup into the configured backup folder (never blocks update)
       if (onBeforeNativeUpdate) {
@@ -257,7 +270,11 @@ export const AppUpdateModal: React.FC<AppUpdateModalProps> = ({
 
         const res = await startNativeApkDownloadAndInstall(
           asset,
-          targetResult.latestVersionLabel
+          targetResult.latestVersionLabel,
+          {
+            expectedVersionCode: targetResult.latestVersionCode ?? undefined,
+            expectedSha256: targetResult.apkSha256 ?? undefined,
+          }
         );
         if (!mountedRef.current) return;
 
@@ -271,7 +288,7 @@ export const AppUpdateModal: React.FC<AppUpdateModalProps> = ({
         }
       } catch (err) {
         if (!mountedRef.current) return;
-        const msg = err instanceof Error ? err.message : 'Update download failed.';
+        const msg = err instanceof Error ? err.message : 'Download failed. Please try again.';
         if (/cancel/i.test(msg)) {
           setPhase('available');
           onNotify?.('Update download cancelled');
@@ -284,46 +301,58 @@ export const AppUpdateModal: React.FC<AppUpdateModalProps> = ({
           await progressUnsub().catch(() => undefined);
         }
       }
+      } finally {
+        downloadActionLockRef.current = false;
+      }
     },
     [ensureInstallStatusListener, onBeforeNativeUpdate, onNotify]
   );
 
   const runUpdateCheck = useCallback(async () => {
+    if (checkInProgressRef.current || downloadActionLockRef.current) {
+      return;
+    }
+    checkInProgressRef.current = true;
     setPhase('checking');
     setErrorMessage('');
-    autoStartTriggeredRef.current = false;
     try {
       const result = await checkForAppUpdate();
       if (!mountedRef.current) return;
       setCheckResult(result);
-      if (result.updateAvailable) {
-        autoStartTriggeredRef.current = true;
-        void startDownloadAndInstall(result);
+      // Metadata check NEVER auto-downloads: user must explicitly tap "Update Now".
+      if (result.updateAvailable && result.updateKind !== 'none') {
+        setPhase('available');
       } else {
         setPhase('up_to_date');
       }
     } catch (err) {
       if (!mountedRef.current) return;
       setErrorMessage(
-        err instanceof Error ? err.message : 'Unable to check for updates right now.'
+        err instanceof Error && err.message
+          ? err.message
+          : 'Unable to check for updates. Please try again.'
       );
       setPhase('error');
+    } finally {
+      checkInProgressRef.current = false;
     }
-  }, [startDownloadAndInstall]);
+  }, []);
 
   useEffect(() => {
     if (initialCheckResult) {
-      if (initialCheckResult.updateAvailable && !autoStartTriggeredRef.current) {
-        autoStartTriggeredRef.current = true;
-        void startDownloadAndInstall(initialCheckResult);
-      }
+      setCheckResult(initialCheckResult);
+      setPhase(
+        initialCheckResult.updateAvailable && initialCheckResult.updateKind !== 'none'
+          ? 'available'
+          : 'up_to_date'
+      );
       return;
     }
     void runUpdateCheck();
-  }, [initialCheckResult, runUpdateCheck, startDownloadAndInstall]);
+  }, [initialCheckResult, runUpdateCheck]);
 
   const handleDownloadAndInstall = async () => {
-    if (!checkResult) return;
+    if (!checkResult || !checkResult.updateAvailable || checkResult.updateKind === 'none') return;
     await startDownloadAndInstall(checkResult);
   };
 
@@ -338,7 +367,11 @@ export const AppUpdateModal: React.FC<AppUpdateModalProps> = ({
       const res = await openAndroidInstallPermissionSettings();
       if (!mountedRef.current) return;
       if (res.granted) {
-        const installRes = await installCachedAndroidApk();
+        const installRes = await installCachedAndroidApk({
+          assetId: checkResult?.apkAsset?.id,
+          expectedVersionCode: checkResult?.latestVersionCode ?? undefined,
+          expectedSha256: checkResult?.apkSha256 ?? undefined,
+        });
         if (!mountedRef.current) return;
         if (installRes.started) {
           setPhase((prev) => (prev === 'installed' || prev === 'error' ? prev : 'installing'));
@@ -364,7 +397,11 @@ export const AppUpdateModal: React.FC<AppUpdateModalProps> = ({
   const handleRetryCachedInstall = async () => {
     try {
       await ensureInstallStatusListener();
-      const installRes = await installCachedAndroidApk();
+      const installRes = await installCachedAndroidApk({
+        assetId: checkResult?.apkAsset?.id,
+        expectedVersionCode: checkResult?.latestVersionCode ?? undefined,
+        expectedSha256: checkResult?.apkSha256 ?? undefined,
+      });
       if (!mountedRef.current) return;
       if (installRes.needsInstallPermission) {
         setPhase('needs_permission');
@@ -466,22 +503,28 @@ export const AppUpdateModal: React.FC<AppUpdateModalProps> = ({
               Checking for updates...
             </p>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Only changed files download automatically in the background.
+              Checking published version metadata cleanly.
             </p>
           </div>
         )}
 
-        {/* Phase 2: Up to Date */}
+        {/* Phase 2: Up to Date / Installed Newer */}
         {phase === 'up_to_date' && (
           <div className="space-y-4">
             <div className="p-4 bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200 dark:border-emerald-500/35 rounded-2xl flex items-start gap-3">
               <CheckCircle2 className="w-5 h-5 text-emerald-700 dark:text-emerald-400 shrink-0 mt-0.5" />
               <div className="space-y-1">
-                <p className="text-sm font-bold text-emerald-900 dark:text-emerald-200">You&apos;re using the latest version.</p>
+                <p className="text-sm font-bold text-emerald-900 dark:text-emerald-200">
+                  {checkResult?.isInstalledNewer
+                    ? 'Installed version is newer than the published version.'
+                    : <>You&apos;re using the latest version.</>}
+                </p>
                 <p className="text-xs text-emerald-800 dark:text-emerald-300">
-                  {checkResult?.publishedAt
-                    ? `Published: ${formatDate(checkResult.publishedAt) || checkResult.publishedAt.slice(0, 10)}`
-                    : 'No newer version is currently available.'}
+                  {checkResult?.isInstalledNewer
+                    ? 'Downgrade is disabled to protect your installed app and store data.'
+                    : checkResult?.publishedAt
+                      ? `Published: ${formatDate(checkResult.publishedAt) || checkResult.publishedAt.slice(0, 10)}`
+                      : 'No newer version is currently available.'}
                 </p>
               </div>
             </div>
@@ -580,7 +623,9 @@ export const AppUpdateModal: React.FC<AppUpdateModalProps> = ({
                     : 'Comparing local files...'}
                 </span>
                 {progress.totalBytes > 0 && (
-                  <span>Delta size: {formatApkFileSize(progress.totalBytes)}</span>
+                  <span>
+                    {isDeltaFlow ? 'Delta size' : 'APK size'}: {formatApkFileSize(progress.totalBytes)}
+                  </span>
                 )}
               </div>
               {typeof progress.changedFilesCount === 'number' &&

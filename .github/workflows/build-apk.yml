@@ -191,6 +191,7 @@ jobs:
         run: ./gradlew assembleRelease --no-daemon
 
       - name: Verify signed APK and prepare KhataPOS.apk
+        id: apk_verify
         run: |
           APK_OUT="android/app/build/outputs/apk/release/app-release.apk"
           if [ ! -f "$APK_OUT" ]; then
@@ -204,6 +205,8 @@ jobs:
             keytool -printcert -jarfile "$APK_OUT" | grep -E 'Owner:|SHA256:' | head -n 4
           fi
           cp "$APK_OUT" KhataPOS.apk
+          APK_SHA256="$(sha256sum KhataPOS.apk | awk '{print $1}')"
+          echo "sha256=$APK_SHA256" >> "$GITHUB_OUTPUT"
 
       - name: Clean up decoded keystore immediately
         if: always()
@@ -224,6 +227,7 @@ jobs:
           body: |
             Automated signed release build for **KhataPOS** (`com.khatapos.app`).
             - Version: `v${{ steps.versioning.outputs.version_name }}` (Build `${{ steps.versioning.outputs.version_code }}`)
+            - APK SHA-256: `${{ steps.apk_verify.outputs.sha256 }}`
             - Native Compatibility Hash: `${{ steps.native_compat.outputs.hash }}`
             - Auto Update downloads only changed web files in background when native components match, and triggers in-place APK upgrades only when native Android files change.
           files: |

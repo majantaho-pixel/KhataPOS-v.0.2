@@ -2014,7 +2014,9 @@ async function runTests(): Promise<void> {
       assert.equal(modalSrc.includes('View Release on GitHub'), false);
       assert.equal(modalSrc.includes('releaseUrl'), false);
       assert.ok(modalSrc.includes('Auto Update'));
-      assert.ok(modalSrc.includes('startDownloadAndInstall(result)'));
+      assert.ok(modalSrc.includes('startDownloadAndInstall(checkResult)'));
+      assert.equal(modalSrc.includes('startDownloadAndInstall(result)'), false);
+      assert.equal(modalSrc.includes('startDownloadAndInstall(initialCheckResult)'), false);
     });
 
     await test('Incremental OTA delta updater selects changed files only, reuses unchanged assets locally, and avoids full APK downloads', async () => {
@@ -3443,6 +3445,144 @@ async function runTests(): Promise<void> {
       assert.ok(settingsSrc.includes('data-skip-global-click-sound="true"'));
       assert.ok(appSrc.includes('initUniversalClickFeedback'));
       assert.ok(appSrc.includes('clickSoundEnabled={clickSoundEnabled}'));
+    });
+
+    await test('Auto Update strict versionCode validation, manual Update Now trigger, cache reuse, and TEST A-G lifecycle hold cleanly', async () => {
+      const readSrc = (rel: string) => fs.readFileSync(path.resolve(process.cwd(), rel), 'utf8');
+      const apkAsset16 = {
+        id: 16001,
+        name: 'KhataPOS.apk',
+        browser_download_url:
+          'https://github.com/majantaho-pixel/KhataPOS/releases/download/latest-apk/KhataPOS.apk',
+        size: 5_400_000,
+        updated_at: '2026-12-16T12:00:00Z',
+        digest: `sha256:${'f'.repeat(64)}`,
+      };
+      const makeInstalled = (versionCode: number, extra: Record<string, unknown> = {}) => ({
+        isNativeAndroid: true,
+        nativePluginAvailable: true,
+        otaSupported: true,
+        packageName: 'com.khatapos.app',
+        versionName: `1.0.${versionCode}`,
+        versionCode,
+        lastUpdateTime: Date.parse('2026-12-15T10:00:00Z'),
+        canRequestPackageInstalls: true,
+        installedAssetId: null,
+        nativeCompatHash: '1'.repeat(64),
+        activeOtaVersionName: null,
+        activeOtaBuildNumber: null,
+        activeOtaBundleHash: null,
+        ...extra,
+      });
+      const release16 = {
+        tag_name: 'latest-apk',
+        name: 'KhataPOS Android APK v1.0.16',
+        body: `Version: \`v1.0.16\` (Build \`16\`)\nAPK SHA-256: \`${'f'.repeat(64)}\``,
+        assets: [apkAsset16],
+      };
+      const manifest16 = {
+        schemaVersion: 1,
+        versionName: '1.0.16',
+        buildNumber: 16,
+        minNativeVersionCode: 1,
+        nativeCompatHash: '2'.repeat(64), // native changed -> native_apk
+        bundleHash: 'b'.repeat(64),
+        publishedAt: '2026-12-16T12:00:00Z',
+        totalBytes: 5_400_000,
+        rawBaseUrl: 'https://raw.githubusercontent.com/majantaho-pixel/KhataPOS/ota-live',
+        files: [{ path: 'index.html', sha256: 'c'.repeat(64), size: 1024 }],
+      };
+
+      // TEST A: Installed Build 15, Latest Build 16 -> Update Available, uses real Android versionCode 15
+      const testA = evaluateUpdateStatus({
+        repo: 'majantaho-pixel/KhataPOS',
+        installed: makeInstalled(15),
+        release: release16,
+        otaManifest: manifest16,
+      });
+      assert.equal(testA.updateAvailable, true);
+      assert.equal(testA.updateKind, 'native_apk');
+      assert.equal(testA.installedVersionCode, 15);
+      assert.equal(testA.latestVersionCode, 16);
+      assert.equal(testA.currentVersionLabel, 'v1.0.15 (Build 15)');
+      assert.equal(testA.latestVersionLabel, 'v1.0.16 (Build 16)');
+      assert.equal(testA.apkSha256, 'f'.repeat(64));
+
+      // Root-cause regression check: activeOtaBuildNumber=16 on APK versionCode=15 MUST NOT hide APK 16
+      const otaMaskCheck = evaluateUpdateStatus({
+        repo: 'majantaho-pixel/KhataPOS',
+        installed: makeInstalled(15, {
+          activeOtaVersionName: '1.0.16',
+          activeOtaBuildNumber: 16,
+          activeOtaBundleHash: 'b'.repeat(64),
+        }),
+        release: release16,
+        otaManifest: manifest16,
+      });
+      assert.equal(otaMaskCheck.updateAvailable, true);
+      assert.equal(otaMaskCheck.updateKind, 'native_apk');
+      assert.equal(otaMaskCheck.currentVersionLabel, 'v1.0.15 (Build 15)');
+
+      // Root-cause regression check: stale CDN-cached otaManifest (Build 15) MUST NOT hide Release Build 16
+      const staleOtaManifest15 = { ...manifest16, versionName: '1.0.15', buildNumber: 15 };
+      const staleOtaCheck = evaluateUpdateStatus({
+        repo: 'majantaho-pixel/KhataPOS',
+        installed: makeInstalled(15),
+        release: release16,
+        otaManifest: staleOtaManifest15,
+      });
+      assert.equal(staleOtaCheck.updateAvailable, true);
+      assert.equal(staleOtaCheck.updateKind, 'native_apk');
+      assert.equal(staleOtaCheck.latestVersionCode, 16);
+
+      // TEST B & G: Installed Build 16, Latest Build 16 -> Already Up to Date, zero downloads
+      const testB = evaluateUpdateStatus({
+        repo: 'majantaho-pixel/KhataPOS',
+        installed: makeInstalled(16, { nativeCompatHash: '2'.repeat(64) }),
+        release: release16,
+        otaManifest: manifest16,
+      });
+      assert.equal(testB.updateAvailable, false);
+      assert.equal(testB.updateKind, 'none');
+      assert.equal(testB.isInstalledNewer, false);
+      assert.equal(testB.reason, 'App is already up to date.');
+
+      // Strict version comparison: Installed Build 17, Latest Build 16 -> Installed newer, refuse downgrade
+      const installedNewer = evaluateUpdateStatus({
+        repo: 'majantaho-pixel/KhataPOS',
+        installed: makeInstalled(17),
+        release: release16,
+        otaManifest: manifest16,
+      });
+      assert.equal(installedNewer.updateAvailable, false);
+      assert.equal(installedNewer.updateKind, 'none');
+      assert.equal(installedNewer.isInstalledNewer, true);
+      assert.equal(installedNewer.reason, 'Installed version is newer than the published version.');
+
+      // Verify App.tsx launch check NEVER downloads APK or background bundles automatically
+      const appSrc = readSrc('src/App.tsx');
+      assert.equal(appSrc.includes('startNativeOtaDeltaUpdate('), false);
+      assert.ok(appSrc.includes('setAutoUpdateLaunchResult(result)'));
+
+      // Verify AppUpdateModal.tsx NEVER auto-downloads on mount or Check Again, shows Update Now, Done closes only
+      const modalSrc = readSrc('src/components/AppUpdateModal.tsx');
+      assert.ok(modalSrc.includes('Update Now'));
+      assert.ok(modalSrc.includes('New Update Available'));
+      assert.ok(modalSrc.includes("You&apos;re using the latest version.") || modalSrc.includes("You're using the latest version."));
+      assert.ok(modalSrc.includes('Installed version is newer than the published version.'));
+      assert.ok(modalSrc.includes('Unable to check for updates. Please try again.'));
+      assert.ok(modalSrc.includes('checkInProgressRef'));
+      assert.ok(modalSrc.includes('downloadActionLockRef'));
+
+      // Verify native Android APK verification, cache reuse, signature check, and data preservation
+      const javaSrc = readSrc('android/app/src/main/java/com/khatapos/app/AppUpdaterPlugin.java');
+      assert.ok(javaSrc.includes('KEY_CACHED_VERSION_CODE'));
+      assert.ok(javaSrc.includes('KEY_CACHED_APK_SHA256'));
+      assert.ok(javaSrc.includes('findAndValidateCachedApk'));
+      assert.ok(javaSrc.includes('Incompatible APK signature'));
+      assert.ok(javaSrc.includes('Download failed. Please try again.'));
+      assert.ok(javaSrc.includes('expectedVersionCode'));
+      assert.ok(javaSrc.includes('expectedSha256'));
     });
 
     console.log(`\nAll ${passed} KhataPOS automated tests passed!`);

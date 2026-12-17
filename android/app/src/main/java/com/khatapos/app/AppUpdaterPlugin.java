@@ -58,8 +58,11 @@ public class AppUpdaterPlugin extends Plugin {
     static final String KEY_INSTALLED_ASSET_ID = "installed_asset_id";
     static final String KEY_PENDING_ASSET_ID = "pending_asset_id";
     static final String KEY_PENDING_TRIGGER_TIME = "pending_trigger_time";
-    private static final String KEY_CACHED_APK_PATH = "cached_apk_path";
-    private static final String KEY_CACHED_ASSET_ID = "cached_asset_id";
+    static final String KEY_CACHED_APK_PATH = "cached_apk_path";
+    static final String KEY_CACHED_ASSET_ID = "cached_asset_id";
+    static final String KEY_CACHED_VERSION_CODE = "cached_version_code";
+    static final String KEY_CACHED_APK_SHA256 = "cached_apk_sha256";
+    static final String KEY_CACHED_EXPECTED_SIZE = "cached_expected_size";
 
     // Incremental OTA Web Bundle state keys (preserved strictly separate from user Khata/POS storage)
     static final String KEY_OTA_VERSION_NAME = "ota_version_name";
@@ -84,11 +87,30 @@ public class AppUpdaterPlugin extends Plugin {
         final boolean valid;
         final String errorMessage;
         final long archiveVersionCode;
+        final String actualSha256;
 
-        VerificationResult(boolean valid, String errorMessage, long archiveVersionCode) {
+        VerificationResult(
+            boolean valid,
+            String errorMessage,
+            long archiveVersionCode,
+            String actualSha256
+        ) {
             this.valid = valid;
             this.errorMessage = errorMessage;
             this.archiveVersionCode = archiveVersionCode;
+            this.actualSha256 = actualSha256;
+        }
+    }
+
+    private static final class CachedApkCandidate {
+        final File file;
+        final long assetId;
+        final VerificationResult verification;
+
+        CachedApkCandidate(File file, long assetId, VerificationResult verification) {
+            this.file = file;
+            this.assetId = assetId;
+            this.verification = verification;
         }
     }
 
@@ -404,9 +426,29 @@ public class AppUpdaterPlugin extends Plugin {
         }
     }
 
-    private VerificationResult verifyApkForInPlaceUpdate(File apkFile) {
+    private static boolean isValidSha256Hex(String value) {
+        if (value == null) return false;
+        String trimmed = value.trim();
+        return trimmed.length() == 64 && trimmed.matches("^[0-9a-fA-F]{64}$");
+    }
+
+    private void clearCachedApkPrefs(SharedPreferences prefs) {
+        prefs.edit()
+            .remove(KEY_CACHED_APK_PATH)
+            .remove(KEY_CACHED_ASSET_ID)
+            .remove(KEY_CACHED_VERSION_CODE)
+            .remove(KEY_CACHED_APK_SHA256)
+            .remove(KEY_CACHED_EXPECTED_SIZE)
+            .apply();
+    }
+
+    private VerificationResult verifyApkForInPlaceUpdate(
+        File apkFile,
+        long expectedVersionCode,
+        String expectedSha256
+    ) {
         if (!hasValidApkZipHeader(apkFile)) {
-            return new VerificationResult(false, "Downloaded file is not a valid Android APK package.", 0L);
+            return new VerificationResult(false, "Downloaded file is not a valid Android APK package.", 0L, null);
         }
 
         try {
@@ -417,7 +459,7 @@ public class AppUpdaterPlugin extends Plugin {
 
             PackageInfo archiveInfo = getArchivePackageInfo(apkFile.getAbsolutePath());
             if (archiveInfo == null) {
-                return new VerificationResult(false, "Unable to parse downloaded APK package.", 0L);
+                return new VerificationResult(false, "Unable to parse downloaded APK package.", 0L, null);
             }
 
             if (archiveInfo.packageName == null || !installedPkg.equals(archiveInfo.packageName)) {
@@ -428,7 +470,8 @@ public class AppUpdaterPlugin extends Plugin {
                         + ") does not match installed app ("
                         + installedPkg
                         + ").",
-                    0L
+                    0L,
+                    null
                 );
             }
 
@@ -441,7 +484,21 @@ public class AppUpdaterPlugin extends Plugin {
                         + ") is not newer than your installed version (Build "
                         + installedVersionCode
                         + ").",
-                    archiveVersionCode
+                    archiveVersionCode,
+                    null
+                );
+            }
+
+            if (expectedVersionCode > 0L && archiveVersionCode != expectedVersionCode) {
+                return new VerificationResult(
+                    false,
+                    "Downloaded APK version (Build "
+                        + archiveVersionCode
+                        + ") does not match the published update (Build "
+                        + expectedVersionCode
+                        + ").",
+                    archiveVersionCode,
+                    null
                 );
             }
 
@@ -450,26 +507,126 @@ public class AppUpdaterPlugin extends Plugin {
                 return new VerificationResult(
                     false,
                     "Unable to verify APK signing certificate before update.",
-                    archiveVersionCode
+                    archiveVersionCode,
+                    null
                 );
             }
 
             if (Collections.disjoint(installedCerts, archiveCerts)) {
                 return new VerificationResult(
                     false,
-                    "One-time signing migration required: this permanently signed release ("
+                    "Incompatible APK signature: this APK's signing certificate ("
                         + shortCertLabel(archiveCerts)
-                        + ") differs from the older ephemeral key ("
+                        + ") does not match the installed app ("
                         + shortCertLabel(installedCerts)
-                        + ") on this device. Save a verified backup in Settings \u203A Backup & Restore, install the permanently signed APK once, then restore your backup \u2014 all future updates apply in-place automatically.",
-                    archiveVersionCode
+                        + "). Installation rejected to protect your store data.",
+                    archiveVersionCode,
+                    null
                 );
             }
 
-            return new VerificationResult(true, "", archiveVersionCode);
+            String actualSha256 = computeFileSha256Lower(apkFile);
+            if (actualSha256 == null) {
+                return new VerificationResult(
+                    false,
+                    "Unable to verify APK SHA-256 integrity.",
+                    archiveVersionCode,
+                    null
+                );
+            }
+
+            if (isValidSha256Hex(expectedSha256) && !expectedSha256.trim().equalsIgnoreCase(actualSha256)) {
+                return new VerificationResult(
+                    false,
+                    "APK checksum verification failed. The file may be incomplete or corrupted.",
+                    archiveVersionCode,
+                    actualSha256
+                );
+            }
+
+            return new VerificationResult(true, "", archiveVersionCode, actualSha256);
         } catch (Exception ex) {
-            return new VerificationResult(false, "Failed to verify update APK: " + ex.getMessage(), 0L);
+            return new VerificationResult(false, "Failed to verify update APK: " + ex.getMessage(), 0L, null);
         }
+    }
+
+    private CachedApkCandidate findAndValidateCachedApk(
+        long requestedAssetId,
+        long expectedVersionCode,
+        long expectedSize,
+        String expectedSha256
+    ) {
+        SharedPreferences prefs = getPrefs();
+        String cachedPath = prefs.getString(KEY_CACHED_APK_PATH, "");
+        long cachedAssetId = prefs.getLong(KEY_CACHED_ASSET_ID, 0L);
+        long cachedVersionCode = prefs.getLong(KEY_CACHED_VERSION_CODE, 0L);
+        String cachedSha256 = prefs.getString(KEY_CACHED_APK_SHA256, "");
+        long cachedExpectedSize = prefs.getLong(KEY_CACHED_EXPECTED_SIZE, 0L);
+
+        if (cachedPath == null || cachedPath.trim().isEmpty()) {
+            return null;
+        }
+
+        File cachedFile = new File(cachedPath);
+        try {
+            File updatesDir = new File(getContext().getCacheDir(), "updates");
+            String canonicalUpdatesDir = updatesDir.getCanonicalPath();
+            if (!cachedFile.isFile() || !cachedFile.getCanonicalPath().startsWith(canonicalUpdatesDir + File.separator)) {
+                clearCachedApkPrefs(prefs);
+                return null;
+            }
+        } catch (IOException ignored) {
+            clearCachedApkPrefs(prefs);
+            return null;
+        }
+
+        boolean mismatch = false;
+        if (cachedFile.length() < MIN_VALID_APK_BYTES) {
+            mismatch = true;
+        }
+        if (expectedSize > 0L && cachedFile.length() != expectedSize) {
+            mismatch = true;
+        }
+        if (cachedExpectedSize > 0L && cachedFile.length() != cachedExpectedSize) {
+            mismatch = true;
+        }
+        if (expectedVersionCode > 0L && cachedVersionCode != expectedVersionCode) {
+            mismatch = true;
+        }
+        if (requestedAssetId > 0L && cachedAssetId > 0L && cachedAssetId != requestedAssetId) {
+            mismatch = true;
+        }
+        if (
+            isValidSha256Hex(expectedSha256)
+                && isValidSha256Hex(cachedSha256)
+                && !expectedSha256.trim().equalsIgnoreCase(cachedSha256.trim())
+        ) {
+            mismatch = true;
+        }
+
+        if (mismatch) {
+            cachedFile.delete();
+            clearCachedApkPrefs(prefs);
+            return null;
+        }
+
+        String shaToVerify = isValidSha256Hex(expectedSha256)
+            ? expectedSha256.trim()
+            : (isValidSha256Hex(cachedSha256) ? cachedSha256.trim() : "");
+
+        VerificationResult verification = verifyApkForInPlaceUpdate(
+            cachedFile,
+            expectedVersionCode > 0L ? expectedVersionCode : cachedVersionCode,
+            shaToVerify
+        );
+
+        if (!verification.valid) {
+            cachedFile.delete();
+            clearCachedApkPrefs(prefs);
+            return null;
+        }
+
+        return new CachedApkCandidate(cachedFile, cachedAssetId > 0L ? cachedAssetId : requestedAssetId, verification);
     }
 
     private void emitProgress(long downloadedBytes, long totalBytes, String phase) {
@@ -1392,22 +1549,25 @@ public class AppUpdaterPlugin extends Plugin {
 
     @PluginMethod
     public void installCachedApk(PluginCall call) {
+        long expectedVersionCode = call.getLong("expectedVersionCode", 0L);
+        String expectedSha256 = call.getString("expectedSha256", "");
+        long assetId = call.getLong("assetId", 0L);
+
         SharedPreferences prefs = getPrefs();
         String cachedPath = prefs.getString(KEY_CACHED_APK_PATH, "");
-        long cachedAssetId = prefs.getLong(KEY_CACHED_ASSET_ID, 0L);
-
         if (cachedPath == null || cachedPath.isEmpty()) {
             call.reject("No downloaded update package found. Download the update first.");
             return;
         }
 
-        File apkFile = new File(cachedPath);
-        VerificationResult verification = verifyApkForInPlaceUpdate(apkFile);
-        if (!verification.valid) {
-            if (apkFile.exists()) {
-                apkFile.delete();
-            }
-            call.reject(verification.errorMessage);
+        CachedApkCandidate candidate = findAndValidateCachedApk(
+            assetId,
+            expectedVersionCode,
+            0L,
+            expectedSha256
+        );
+        if (candidate == null) {
+            call.reject("Cached APK is incomplete, outdated, or corrupted. Tap Update Now to download it again.");
             return;
         }
 
@@ -1416,19 +1576,22 @@ public class AppUpdaterPlugin extends Plugin {
             ret.put("started", false);
             ret.put("needsInstallPermission", true);
             ret.put("downloaded", true);
+            ret.put("reusedCache", true);
+            ret.put("archiveVersionCode", candidate.verification.archiveVersionCode);
             call.resolve(ret);
             return;
         }
 
         executor.execute(() -> {
-            if (!launchPackageInstallerSession(apkFile, cachedAssetId)) {
+            if (!launchPackageInstallerSession(candidate.file, candidate.assetId)) {
                 call.reject("Unable to open Android PackageInstaller.");
                 return;
             }
             JSObject ret = new JSObject();
             ret.put("started", true);
             ret.put("downloaded", true);
-            ret.put("archiveVersionCode", verification.archiveVersionCode);
+            ret.put("reusedCache", true);
+            ret.put("archiveVersionCode", candidate.verification.archiveVersionCode);
             call.resolve(ret);
         });
     }
@@ -1439,6 +1602,8 @@ public class AppUpdaterPlugin extends Plugin {
         String rawFileName = call.getString("fileName", "KhataPOS-update.apk");
         long expectedSize = call.getLong("expectedSize", 0L);
         long assetId = call.getLong("assetId", 0L);
+        long expectedVersionCode = call.getLong("expectedVersionCode", 0L);
+        String expectedSha256 = call.getString("expectedSha256", "");
 
         if (!isTrustedGitHubHttpsUrl(downloadUrl)) {
             call.reject("Update download URL must be a valid HTTPS GitHub release URL.");
@@ -1454,19 +1619,57 @@ public class AppUpdaterPlugin extends Plugin {
         }
 
         downloadCancelled.set(false);
-        final String safeFileName = sanitizeApkName(rawFileName);
+        final String safeFileName = expectedVersionCode > 0L
+            ? "KhataPOS-build-" + expectedVersionCode + ".apk"
+            : sanitizeApkName(rawFileName);
 
         executor.execute(() -> {
             HttpURLConnection conn = null;
             File tempFile = null;
             try {
+                // Step 1: Check whether this exact build APK is already cached & intact BEFORE downloading
+                CachedApkCandidate cached = findAndValidateCachedApk(
+                    assetId,
+                    expectedVersionCode,
+                    expectedSize,
+                    expectedSha256
+                );
+                if (cached != null) {
+                    long cachedLen = cached.file.length();
+                    emitProgress(cachedLen, cachedLen, "verifying");
+
+                    if (!canInstallPackages()) {
+                        JSObject ret = new JSObject();
+                        ret.put("started", false);
+                        ret.put("needsInstallPermission", true);
+                        ret.put("downloaded", true);
+                        ret.put("reusedCache", true);
+                        ret.put("archiveVersionCode", cached.verification.archiveVersionCode);
+                        call.resolve(ret);
+                        return;
+                    }
+
+                    if (!launchPackageInstallerSession(cached.file, cached.assetId)) {
+                        call.reject("Unable to start Android PackageInstaller.");
+                        return;
+                    }
+
+                    JSObject ret = new JSObject();
+                    ret.put("started", true);
+                    ret.put("downloaded", true);
+                    ret.put("reusedCache", true);
+                    ret.put("archiveVersionCode", cached.verification.archiveVersionCode);
+                    call.resolve(ret);
+                    return;
+                }
+
                 File updatesDir = new File(getContext().getCacheDir(), "updates");
                 if (!updatesDir.exists() && !updatesDir.mkdirs()) {
                     call.reject("Unable to prepare local update cache directory.");
                     return;
                 }
 
-                // Prune older cached APKs safely (only inside cache/updates, never touching app data)
+                // Prune any older/invalid cached files only after cache validation confirmed no reuse
                 File[] existing = updatesDir.listFiles();
                 if (existing != null) {
                     for (File f : existing) {
@@ -1475,6 +1678,7 @@ public class AppUpdaterPlugin extends Plugin {
                         }
                     }
                 }
+                clearCachedApkPrefs(getPrefs());
 
                 File targetFile = new File(updatesDir, safeFileName);
                 tempFile = new File(updatesDir, safeFileName + ".part");
@@ -1487,7 +1691,7 @@ public class AppUpdaterPlugin extends Plugin {
                 conn = openTrustedConnection(downloadUrl, "application/octet-stream");
                 int code = conn.getResponseCode();
                 if (code != HttpURLConnection.HTTP_OK) {
-                    call.reject("Server returned HTTP " + code + " while downloading APK.");
+                    call.reject("Download failed. Please try again. (HTTP " + code + ")");
                     return;
                 }
 
@@ -1525,19 +1729,32 @@ public class AppUpdaterPlugin extends Plugin {
                     out.flush();
                 }
 
+                if ((contentLength > 0L && downloadedBytes != contentLength)
+                    || (expectedSize > 0L && downloadedBytes != expectedSize)) {
+                    tempFile.delete();
+                    call.reject("Download failed. Incomplete APK received. Please try again.");
+                    return;
+                }
+
                 if (targetFile.exists()) {
                     targetFile.delete();
                 }
                 if (!tempFile.renameTo(targetFile)) {
+                    tempFile.delete();
                     call.reject("Unable to finalize downloaded APK file.");
                     return;
                 }
 
                 emitProgress(downloadedBytes, Math.max(totalBytes, downloadedBytes), "verifying");
 
-                VerificationResult verification = verifyApkForInPlaceUpdate(targetFile);
+                VerificationResult verification = verifyApkForInPlaceUpdate(
+                    targetFile,
+                    expectedVersionCode,
+                    expectedSha256
+                );
                 if (!verification.valid) {
                     targetFile.delete();
+                    clearCachedApkPrefs(getPrefs());
                     call.reject(verification.errorMessage);
                     return;
                 }
@@ -1545,13 +1762,17 @@ public class AppUpdaterPlugin extends Plugin {
                 getPrefs().edit()
                     .putString(KEY_CACHED_APK_PATH, targetFile.getAbsolutePath())
                     .putLong(KEY_CACHED_ASSET_ID, assetId)
-                    .apply();
+                    .putLong(KEY_CACHED_VERSION_CODE, verification.archiveVersionCode)
+                    .putString(KEY_CACHED_APK_SHA256, verification.actualSha256 != null ? verification.actualSha256 : "")
+                    .putLong(KEY_CACHED_EXPECTED_SIZE, targetFile.length())
+                    .commit();
 
                 if (!canInstallPackages()) {
                     JSObject ret = new JSObject();
                     ret.put("started", false);
                     ret.put("needsInstallPermission", true);
                     ret.put("downloaded", true);
+                    ret.put("reusedCache", false);
                     ret.put("archiveVersionCode", verification.archiveVersionCode);
                     call.resolve(ret);
                     return;
@@ -1565,13 +1786,19 @@ public class AppUpdaterPlugin extends Plugin {
                 JSObject ret = new JSObject();
                 ret.put("started", true);
                 ret.put("downloaded", true);
+                ret.put("reusedCache", false);
                 ret.put("archiveVersionCode", verification.archiveVersionCode);
                 call.resolve(ret);
             } catch (Exception ex) {
                 if (tempFile != null && tempFile.exists()) {
                     tempFile.delete();
                 }
-                call.reject("Update download failed: " + ex.getMessage());
+                String msg = ex.getMessage();
+                if (msg != null && msg.toLowerCase(Locale.US).contains("cancel")) {
+                    call.reject("Download cancelled.");
+                } else {
+                    call.reject("Download failed. Please try again.");
+                }
             } finally {
                 if (conn != null) {
                     conn.disconnect();

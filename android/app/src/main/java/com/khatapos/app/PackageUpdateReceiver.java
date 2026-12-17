@@ -28,14 +28,21 @@ public class PackageUpdateReceiver extends BroadcastReceiver {
                 AppUpdaterPlugin.PREFS_NAME,
                 Context.MODE_PRIVATE
             );
+            SharedPreferences.Editor editor = prefs.edit()
+                .remove(AppUpdaterPlugin.KEY_CACHED_APK_PATH)
+                .remove(AppUpdaterPlugin.KEY_CACHED_ASSET_ID)
+                .remove(AppUpdaterPlugin.KEY_CACHED_VERSION_CODE)
+                .remove(AppUpdaterPlugin.KEY_CACHED_APK_SHA256)
+                .remove(AppUpdaterPlugin.KEY_CACHED_EXPECTED_SIZE);
+
             long pendingAssetId = prefs.getLong(AppUpdaterPlugin.KEY_PENDING_ASSET_ID, 0L);
             if (pendingAssetId > 0L) {
-                prefs.edit()
+                editor
                     .putLong(AppUpdaterPlugin.KEY_INSTALLED_ASSET_ID, pendingAssetId)
                     .remove(AppUpdaterPlugin.KEY_PENDING_ASSET_ID)
-                    .remove(AppUpdaterPlugin.KEY_PENDING_TRIGGER_TIME)
-                    .apply();
+                    .remove(AppUpdaterPlugin.KEY_PENDING_TRIGGER_TIME);
             }
+            editor.apply();
 
             File updatesDir = new File(context.getCacheDir(), "updates");
             if (updatesDir.isDirectory()) {
