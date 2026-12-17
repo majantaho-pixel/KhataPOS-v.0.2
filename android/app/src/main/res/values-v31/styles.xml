@@ -10,4 +10,28 @@
         <item name="android:windowSplashScreenAnimatedIcon">@drawable/transparent_splash_icon</item>
         <item name="android:windowSplashScreenIconBackgroundColor">@color/khatapos_splash_bg</item>
     </style>
+    <style name="AppTheme.NoActionBarLaunchBlue" parent="AppTheme.NoActionBarLaunchBlue">
+        <item name="android:windowSplashScreenBackground">@color/khatapos_splash_blue</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">@color/khatapos_splash_blue</item>
+    </style>
+    <style name="AppTheme.NoActionBarLaunchViolet" parent="AppTheme.NoActionBarLaunchViolet">
+        <item name="android:windowSplashScreenBackground">@color/khatapos_splash_violet</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">@color/khatapos_splash_violet</item>
+    </style>
+    <style name="AppTheme.NoActionBarLaunchGold" parent="AppTheme.NoActionBarLaunchGold">
+        <item name="android:windowSplashScreenBackground">@color/khatapos_splash_gold</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">@color/khatapos_splash_gold</item>
+    </style>
+    <style name="AppTheme.NoActionBarLaunchTurquoise" parent="AppTheme.NoActionBarLaunchTurquoise">
+        <item name="android:windowSplashScreenBackground">@color/khatapos_splash_turquoise</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">@color/khatapos_splash_turquoise</item>
+    </style>
+    <style name="AppTheme.NoActionBarLaunchMidnight" parent="AppTheme.NoActionBarLaunchMidnight">
+        <item name="android:windowSplashScreenBackground">@color/khatapos_splash_midnight</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">@color/khatapos_splash_midnight</item>
+    </style>
+    <style name="AppTheme.NoActionBarLaunchCream" parent="AppTheme.NoActionBarLaunchCream">
+        <item name="android:windowSplashScreenBackground">@color/khatapos_splash_cream</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">@color/khatapos_splash_cream</item>
+    </style>
 </resources>
