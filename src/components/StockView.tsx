@@ -485,7 +485,7 @@ export const StockView: React.FC<StockViewProps> = ({
               </div>
 
               {parsedSell > 0 && (
-                <div className="flex items-center justify-between px-3.5 py-2.5 bg-slate-50 dark:bg-[#192330] border border-slate-200 dark:border-[#273545] rounded-xl text-xs">
+                <div className="flex items-center justify-between px-3.5 py-2.5 khata-surface-muted bg-slate-50 dark:bg-[#192330] border border-slate-200 dark:border-[#273545] rounded-xl text-xs">
                   <span className="text-slate-600 dark:text-slate-400 font-medium">
                     Estimated Profit per {unitLabel}
                   </span>

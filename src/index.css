@@ -472,6 +472,45 @@
   --khata-lock-bg: linear-gradient(145deg, rgba(23, 19, 13, 0.97) 0%, rgba(46, 36, 24, 0.96) 100%);
 }
 
+/* Global Premium Pearl Surface Tokens (Light & Dark Modes, inherited across all 7 themes) */
+:root {
+  --khata-pearl-card-bg: linear-gradient(168deg, rgba(255, 255, 255, 0.98) 0%, rgba(255, 255, 255, 0.44) 48%, rgba(241, 245, 249, 0.36) 100%);
+  --khata-pearl-muted-bg: linear-gradient(170deg, rgba(255, 255, 255, 0.8) 0%, rgba(255, 255, 255, 0.24) 55%, rgba(15, 23, 42, 0.032) 100%);
+  --khata-pearl-header-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.86) 0%, rgba(255, 255, 255, 0.28) 65%, rgba(15, 23, 42, 0.024) 100%);
+  --khata-pearl-input-bg: linear-gradient(180deg, rgba(248, 250, 252, 0.56) 0%, rgba(255, 255, 255, 0.9) 42%, rgba(255, 255, 255, 0.98) 100%);
+  --khata-pearl-hero-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.42) 0%, rgba(255, 255, 255, 0.06) 55%, rgba(15, 23, 42, 0.02) 100%);
+  --khata-pearl-primary-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.28) 0%, rgba(255, 255, 255, 0.08) 44%, rgba(0, 0, 0, 0.08) 100%);
+  --khata-pearl-soft-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.65) 0%, rgba(255, 255, 255, 0.14) 54%, rgba(15, 23, 42, 0.03) 100%);
+  --khata-pearl-card-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.98), inset 0 -1px 0 rgba(15, 23, 42, 0.035), var(--khata-card-shadow);
+  --khata-pearl-card-shadow-hover: inset 0 1px 0 rgba(255, 255, 255, 1), inset 0 -1px 0 rgba(15, 23, 42, 0.04), var(--khata-card-shadow-hover);
+  --khata-pearl-muted-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.92), inset 0 -1px 0 rgba(15, 23, 42, 0.028), 0 1px 2px rgba(15, 23, 42, 0.03);
+  --khata-pearl-input-shadow: inset 0 1.5px 3px rgba(15, 23, 42, 0.045), inset 0 -1px 0 rgba(255, 255, 255, 0.92), 0 1px 2px rgba(15, 23, 42, 0.03);
+  --khata-pearl-header-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.92), 0 4px 16px -6px rgba(15, 23, 42, 0.08);
+  --khata-pearl-nav-shadow: inset 0 1.5px 0 rgba(255, 255, 255, 0.96), inset 0 -1px 0 rgba(15, 23, 42, 0.04), var(--khata-nav-pill-shadow);
+  --khata-pearl-primary-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), inset 0 0 0 1px rgba(255, 255, 255, 0.16), 0 5px 15px -3px var(--khata-accent-ring), 0 1px 3px rgba(15, 23, 42, 0.08);
+  --khata-pearl-soft-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.88), inset 0 -1px 0 rgba(15, 23, 42, 0.035), 0 1px 3px rgba(15, 23, 42, 0.04);
+  --khata-pearl-badge-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.72), 0 1px 2px rgba(15, 23, 42, 0.03);
+}
+
+:root.dark {
+  --khata-pearl-card-bg: linear-gradient(168deg, rgba(255, 255, 255, 0.055) 0%, rgba(255, 255, 255, 0.014) 46%, rgba(0, 0, 0, 0.2) 100%);
+  --khata-pearl-muted-bg: linear-gradient(170deg, rgba(255, 255, 255, 0.04) 0%, rgba(255, 255, 255, 0.008) 54%, rgba(0, 0, 0, 0.18) 100%);
+  --khata-pearl-header-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.045) 0%, rgba(255, 255, 255, 0.008) 65%, rgba(0, 0, 0, 0.18) 100%);
+  --khata-pearl-input-bg: linear-gradient(180deg, rgba(0, 0, 0, 0.22) 0%, rgba(255, 255, 255, 0.025) 100%);
+  --khata-pearl-hero-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.05) 0%, rgba(255, 255, 255, 0.01) 52%, rgba(0, 0, 0, 0.16) 100%);
+  --khata-pearl-primary-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.2) 0%, rgba(255, 255, 255, 0.04) 44%, rgba(0, 0, 0, 0.18) 100%);
+  --khata-pearl-soft-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.07) 0%, rgba(255, 255, 255, 0.015) 55%, rgba(0, 0, 0, 0.14) 100%);
+  --khata-pearl-card-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.085), inset 0 -1px 0 rgba(0, 0, 0, 0.35), var(--khata-card-shadow);
+  --khata-pearl-card-shadow-hover: inset 0 1px 0 rgba(255, 255, 255, 0.12), inset 0 -1px 0 rgba(0, 0, 0, 0.38), var(--khata-card-shadow-hover);
+  --khata-pearl-muted-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.065), inset 0 -1px 0 rgba(0, 0, 0, 0.28), 0 1px 3px rgba(0, 0, 0, 0.28);
+  --khata-pearl-input-shadow: inset 0 1.5px 4px rgba(0, 0, 0, 0.34), inset 0 -1px 0 rgba(255, 255, 255, 0.055), 0 1px 2px rgba(0, 0, 0, 0.22);
+  --khata-pearl-header-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.075), 0 6px 20px -6px rgba(0, 0, 0, 0.55);
+  --khata-pearl-nav-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), inset 0 -1px 0 rgba(0, 0, 0, 0.35), var(--khata-nav-pill-shadow);
+  --khata-pearl-primary-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), inset 0 0 0 1px rgba(255, 255, 255, 0.1), 0 6px 18px -4px var(--khata-accent-ring), 0 2px 5px rgba(0, 0, 0, 0.35);
+  --khata-pearl-soft-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.09), inset 0 -1px 0 rgba(0, 0, 0, 0.24), 0 2px 6px rgba(0, 0, 0, 0.25);
+  --khata-pearl-badge-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 1px 3px rgba(0, 0, 0, 0.22);
+}
+
 @layer base {
   html,
   body {
@@ -488,12 +527,34 @@
     color-scheme: dark;
   }
 
-  html.dark input:not([type='checkbox']):not([type='radio']),
-  html.dark textarea,
+  input:not([type='checkbox']):not([type='radio']):not([type='file']):not([type='range']),
+  textarea {
+    background-color: var(--khata-input-bg, #ffffff);
+    background-image: var(--khata-pearl-input-bg);
+    box-shadow: var(--khata-pearl-input-shadow);
+    border-color: var(--khata-card-border, #e2e8f0);
+  }
+
+  select {
+    background-color: var(--khata-input-bg, #ffffff);
+    box-shadow: var(--khata-pearl-input-shadow);
+    border-color: var(--khata-card-border, #e2e8f0);
+  }
+
+  html.dark input:not([type='checkbox']):not([type='radio']):not([type='file']):not([type='range']),
+  html.dark textarea {
+    background-color: var(--khata-input-bg, #192330);
+    background-image: var(--khata-pearl-input-bg);
+    color: var(--khata-text-primary, #f1f5f9);
+    border-color: var(--khata-card-border, #2c3b4e);
+    box-shadow: var(--khata-pearl-input-shadow);
+  }
+
   html.dark select {
     background-color: var(--khata-input-bg, #192330);
     color: var(--khata-text-primary, #f1f5f9);
     border-color: var(--khata-card-border, #2c3b4e);
+    box-shadow: var(--khata-pearl-input-shadow);
   }
 
   html.dark input::placeholder,
@@ -507,7 +568,7 @@
   }
 }
 
-/* Layered Semantic Design Tokens */
+/* Layered Semantic Design Tokens + Pearl Surface System */
 .khata-app-canvas {
   background: var(--khata-page-gradient);
   color: var(--khata-text-primary);
@@ -515,43 +576,61 @@
 
 .khata-header {
   background-color: var(--khata-header-bg);
+  background-image: var(--khata-pearl-header-bg);
   border-color: var(--khata-header-border);
+  box-shadow: var(--khata-pearl-header-shadow);
 }
 
 .khata-card {
   background-color: var(--khata-card-bg);
+  background-image: var(--khata-pearl-card-bg);
   border-color: var(--khata-card-border);
-  box-shadow: var(--khata-card-shadow);
+  box-shadow: var(--khata-pearl-card-shadow);
 }
 
 .khata-card-interactive {
   background-color: var(--khata-card-bg);
+  background-image: var(--khata-pearl-card-bg);
   border-color: var(--khata-card-border);
-  box-shadow: var(--khata-card-shadow);
-  transition: transform 140ms ease, box-shadow 180ms ease, border-color 180ms ease;
+  box-shadow: var(--khata-pearl-card-shadow);
+  transition: transform 140ms ease, box-shadow 180ms ease, border-color 180ms ease, filter 180ms ease;
 }
 
 .khata-card-interactive:hover {
   border-color: var(--khata-accent-border);
-  box-shadow: var(--khata-card-shadow-hover);
+  box-shadow: var(--khata-pearl-card-shadow-hover);
 }
 
 .khata-surface-muted {
   background-color: var(--khata-card-muted-bg);
+  background-image: var(--khata-pearl-muted-bg);
   border-color: var(--khata-card-border);
+  box-shadow: var(--khata-pearl-muted-shadow);
+}
+
+button.khata-surface-muted:hover:not(:disabled),
+a.khata-surface-muted:hover {
+  filter: brightness(0.975);
+}
+
+html.dark button.khata-surface-muted:hover:not(:disabled),
+html.dark a.khata-surface-muted:hover {
+  filter: brightness(1.09);
 }
 
 .khata-hero-gradient {
-  background: var(--khata-gradient-hero);
+  background-color: var(--khata-card-bg);
+  background-image: var(--khata-pearl-hero-sheen), var(--khata-gradient-hero);
   border-color: var(--khata-gradient-hero-border);
-  box-shadow: var(--khata-card-shadow);
+  box-shadow: var(--khata-pearl-card-shadow);
 }
 
 .khata-btn-primary {
-  background: var(--khata-gradient-primary);
+  background-color: var(--khata-accent);
+  background-image: var(--khata-pearl-primary-sheen), var(--khata-gradient-primary);
   color: #ffffff;
   border-color: transparent;
-  box-shadow: 0 4px 14px -3px var(--khata-accent-ring);
+  box-shadow: var(--khata-pearl-primary-shadow);
 }
 
 .khata-btn-primary:hover {
@@ -560,8 +639,10 @@
 
 .khata-btn-soft {
   background-color: var(--khata-accent-soft);
+  background-image: var(--khata-pearl-soft-sheen);
   color: var(--khata-accent-text);
   border-color: var(--khata-accent-border);
+  box-shadow: var(--khata-pearl-soft-shadow);
 }
 
 .khata-btn-soft:hover {
@@ -570,8 +651,10 @@
 
 .khata-badge-accent {
   background-color: var(--khata-accent-soft);
+  background-image: var(--khata-pearl-soft-sheen);
   color: var(--khata-accent-text);
   border-color: var(--khata-accent-border);
+  box-shadow: var(--khata-pearl-badge-shadow);
 }
 
 .khata-text-accent {
@@ -579,38 +662,44 @@
 }
 
 .khata-tab-active {
-  background: var(--khata-gradient-primary);
+  background-color: var(--khata-accent);
+  background-image: var(--khata-pearl-primary-sheen), var(--khata-gradient-primary);
   color: #ffffff;
   border-color: transparent;
-  box-shadow: 0 3px 10px -2px var(--khata-accent-ring);
+  box-shadow: var(--khata-pearl-primary-shadow);
 }
 
 .khata-option-active {
   border-color: var(--khata-accent);
   background-color: var(--khata-accent-soft);
+  background-image: var(--khata-pearl-soft-sheen);
   color: var(--khata-accent-text);
-  box-shadow: 0 0 0 1px var(--khata-accent-ring);
+  box-shadow: 0 0 0 1px var(--khata-accent-ring), var(--khata-pearl-soft-shadow);
 }
 
 .khata-switch-on {
-  background: var(--khata-gradient-primary);
+  background-color: var(--khata-accent);
+  background-image: var(--khata-pearl-primary-sheen), var(--khata-gradient-primary);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35);
 }
 
 .khata-focus:focus {
   outline: none;
   border-color: var(--khata-accent);
-  box-shadow: 0 0 0 3px var(--khata-accent-ring);
+  box-shadow: 0 0 0 3px var(--khata-accent-ring), var(--khata-pearl-input-shadow);
 }
 
 .khata-nav-pill {
-  background: var(--khata-nav-pill-bg);
+  background-color: var(--khata-nav-pill-bg);
+  background-image: var(--khata-pearl-header-bg);
   border: 1px solid var(--khata-nav-pill-border);
-  box-shadow: var(--khata-nav-pill-shadow);
+  box-shadow: var(--khata-pearl-nav-shadow);
 }
 
 .khata-nav-bubble {
-  background: var(--khata-nav-bubble);
-  box-shadow: 0 6px 16px -3px var(--khata-accent-ring);
+  background-color: var(--khata-accent);
+  background-image: var(--khata-pearl-primary-sheen), var(--khata-nav-bubble);
+  box-shadow: var(--khata-pearl-primary-shadow);
 }
 
 .khata-lock-backdrop {

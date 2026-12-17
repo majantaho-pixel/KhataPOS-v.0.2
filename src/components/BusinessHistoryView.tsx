@@ -216,7 +216,7 @@ export const BusinessHistoryView: React.FC<BusinessHistoryViewProps> = ({
         </div>
 
         {datePreset === 'custom' && (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 p-3 bg-slate-50 dark:bg-[#192330] border border-slate-200 dark:border-[#273545] rounded-xl">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 p-3 khata-surface-muted bg-slate-50 dark:bg-[#192330] border border-slate-200 dark:border-[#273545] rounded-xl">
             <div>
               <label htmlFor="hist-date-from" className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
                 From Date

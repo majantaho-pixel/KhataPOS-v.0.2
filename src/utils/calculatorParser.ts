@@ -163,6 +163,42 @@ export function isIncompleteCalculatorExpression(expr: string): boolean {
   );
 }
 
+export type CalculatorLivePreviewResult =
+  | { ok: true; value: number; formatted: string; isExact: boolean }
+  | { ok: false; kind: 'empty' | 'incomplete' | 'error'; error?: string };
+
+export function evaluateCalculatorLivePreview(expr: string): CalculatorLivePreviewResult {
+  const clean = normalizeCalcInput(expr);
+  if (!clean) {
+    return { ok: false, kind: 'empty' };
+  }
+
+  let candidate = clean;
+  let stripped = false;
+
+  while (candidate.length > 0) {
+    const res = evaluateCalculatorExpression(candidate);
+    if (res.ok) {
+      return {
+        ok: true,
+        value: res.value,
+        formatted: res.formatted,
+        isExact: !stripped,
+      };
+    }
+
+    // Stop immediately on complete-expression math errors (e.g. divide by zero, overflow)
+    if (!isIncompleteCalculatorExpression(candidate)) {
+      return { ok: false, kind: 'error', error: res.error };
+    }
+
+    candidate = candidate.slice(0, -1);
+    stripped = true;
+  }
+
+  return { ok: false, kind: 'incomplete' };
+}
+
 interface TermResult {
   value: number;
   isPercentTerm: boolean;

@@ -2495,7 +2495,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => handleSelectNavTab('pos')}
-                  className="min-h-[42px] px-4 py-2 bg-slate-100 dark:bg-[#192330] hover:bg-slate-200 dark:hover:bg-[#212e3d] text-slate-800 dark:text-slate-200 text-xs font-semibold rounded-xl"
+                  className="min-h-[42px] px-4 py-2 khata-surface-muted border bg-slate-100 dark:bg-[#192330] hover:bg-slate-200 dark:hover:bg-[#212e3d] text-slate-800 dark:text-slate-200 text-xs font-semibold rounded-xl"
                 >
                   Back to Billing
                 </button>
@@ -2546,7 +2546,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => handleSelectNavTab('pos')}
-                  className="min-h-[42px] px-4 py-2 bg-slate-100 dark:bg-[#192330] hover:bg-slate-200 dark:hover:bg-[#212e3d] text-slate-800 dark:text-slate-200 text-xs font-semibold rounded-xl"
+                  className="min-h-[42px] px-4 py-2 khata-surface-muted border bg-slate-100 dark:bg-[#192330] hover:bg-slate-200 dark:hover:bg-[#212e3d] text-slate-800 dark:text-slate-200 text-xs font-semibold rounded-xl"
                 >
                   Back to Billing
                 </button>
@@ -2680,7 +2680,7 @@ export default function App() {
           aria-modal="true"
         >
           <div
-            className="w-full bg-white dark:bg-[#131b24] dark:border-t dark:border-[#273545] rounded-t-3xl p-4 pb-6 max-h-[90dvh] overflow-y-auto"
+            className="w-full khata-card bg-white dark:bg-[#131b24] border-t border-slate-200 dark:border-[#273545] rounded-t-3xl p-4 pb-6 max-h-[90dvh] overflow-y-auto"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between mb-3">

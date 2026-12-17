@@ -617,7 +617,7 @@ export const KhataView: React.FC<KhataViewProps> = ({
                     <button
                       type="button"
                       onClick={() => setShowCustomMsg((prev) => !prev)}
-                      className="w-full min-h-[36px] px-3 py-1.5 bg-white/80 dark:bg-[#192330] hover:bg-white dark:hover:bg-[#212e3d] border border-slate-200/80 dark:border-[#273545] rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 flex items-center justify-between transition-colors"
+                      className="w-full min-h-[36px] px-3 py-1.5 khata-surface-muted bg-white/80 dark:bg-[#192330] hover:bg-white dark:hover:bg-[#212e3d] border border-slate-200/80 dark:border-[#273545] rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 flex items-center justify-between transition-colors"
                     >
                       <span>Optional Customer Message ({sharingPreference === 'sms' ? 'SMS' : 'WhatsApp'})</span>
                       {showCustomMsg ? (
@@ -628,7 +628,7 @@ export const KhataView: React.FC<KhataViewProps> = ({
                     </button>
 
                     {showCustomMsg && (
-                      <div className="mt-2 p-3 bg-white dark:bg-[#192330] border border-slate-200 dark:border-[#273545] rounded-xl space-y-2">
+                      <div className="mt-2 p-3 khata-card bg-white dark:bg-[#192330] border border-slate-200 dark:border-[#273545] rounded-xl space-y-2">
                         <textarea
                           rows={4}
                           value={customMsgDraft}
@@ -683,7 +683,7 @@ export const KhataView: React.FC<KhataViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setSubview('portal')}
-                    className="w-full min-h-[42px] mt-2 px-3 py-2 bg-white dark:bg-[#192330] border border-slate-200 dark:border-[#273545] hover:bg-slate-100 dark:hover:bg-[#212e3d] text-slate-700 dark:text-slate-200 text-xs font-semibold rounded-xl flex items-center justify-center gap-1.5 transition-colors"
+                    className="w-full min-h-[42px] mt-2 px-3 py-2 khata-surface-muted bg-white dark:bg-[#192330] border border-slate-200 dark:border-[#273545] hover:bg-slate-100 dark:hover:bg-[#212e3d] text-slate-700 dark:text-slate-200 text-xs font-semibold rounded-xl flex items-center justify-center gap-1.5 transition-colors"
                   >
                     <Eye className="w-4 h-4" />
                     <span>Preview Customer View</span>
@@ -844,7 +844,7 @@ export const KhataView: React.FC<KhataViewProps> = ({
                                 })
                               }
                               aria-label={`Edit ${entryTitle} transaction`}
-                              className="min-h-[32px] px-2.5 py-1 bg-slate-50 dark:bg-[#131b24] hover:bg-slate-100 dark:hover:bg-[#212e3d] border border-slate-200 dark:border-[#273545] text-slate-700 dark:text-slate-200 text-[11px] font-semibold rounded-lg inline-flex items-center gap-1 transition-colors"
+                              className="min-h-[32px] px-2.5 py-1 khata-surface-muted bg-slate-50 dark:bg-[#131b24] hover:bg-slate-100 dark:hover:bg-[#212e3d] border border-slate-200 dark:border-[#273545] text-slate-700 dark:text-slate-200 text-[11px] font-semibold rounded-lg inline-flex items-center gap-1 transition-colors"
                             >
                               <Pencil className="w-3 h-3" />
                               <span>Edit</span>
@@ -894,7 +894,7 @@ export const KhataView: React.FC<KhataViewProps> = ({
                   <div className="w-12" />
                 </div>
 
-                <div className="p-3 bg-slate-50 dark:bg-[#192330] dark:border dark:border-[#273545] rounded-xl text-sm text-slate-700 dark:text-slate-300 flex items-center justify-between gap-2">
+                <div className="p-3 khata-surface-muted bg-slate-50 dark:bg-[#192330] border border-slate-200 dark:border-[#273545] rounded-xl text-sm text-slate-700 dark:text-slate-300 flex items-center justify-between gap-2">
                   <span>
                     Customer: <strong className="dark:text-slate-100">{activeCustomer.name}</strong>
                   </span>
@@ -950,7 +950,7 @@ export const KhataView: React.FC<KhataViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setSubview('ledger')}
-                    className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full bg-slate-100 dark:bg-[#192330] text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-[#212e3d]"
+                    className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full khata-surface-muted border bg-slate-100 dark:bg-[#192330] text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-[#212e3d]"
                     aria-label="Back to shopkeeper view"
                   >
                     <ArrowLeft className="w-4 h-4" />
@@ -963,7 +963,7 @@ export const KhataView: React.FC<KhataViewProps> = ({
                       ? 'bg-emerald-50 dark:bg-emerald-500/15 border-emerald-200 dark:border-emerald-500/35'
                       : activeAccounting.status === 'DEBIT'
                         ? 'bg-rose-50 dark:bg-rose-500/15 border-rose-200 dark:border-rose-500/35'
-                        : 'bg-slate-50 dark:bg-[#192330] border-slate-200 dark:border-[#273545]'
+                        : 'khata-surface-muted bg-slate-50 dark:bg-[#192330] border-slate-200 dark:border-[#273545]'
                   }`}
                 >
                   <div className="text-xs font-semibold text-slate-600 dark:text-slate-300">
@@ -980,7 +980,7 @@ export const KhataView: React.FC<KhataViewProps> = ({
 
                 {activeCustomer.shareUrl && (
                   <div className="space-y-1.5">
-                    <div className="p-3 bg-slate-50 dark:bg-[#192330] border border-slate-200 dark:border-[#273545] rounded-xl flex items-center justify-between gap-2">
+                    <div className="p-3 khata-surface-muted bg-slate-50 dark:bg-[#192330] border border-slate-200 dark:border-[#273545] rounded-xl flex items-center justify-between gap-2">
                       <span className="text-[11px] text-slate-600 dark:text-slate-300 truncate font-mono">
                         {activeCustomer.shareUrl}
                       </span>
@@ -988,7 +988,7 @@ export const KhataView: React.FC<KhataViewProps> = ({
                         <button
                           type="button"
                           onClick={() => handleCopyShareUrl(activeCustomer.shareUrl!)}
-                          className="min-h-[34px] px-2.5 bg-white dark:bg-[#131b24] border border-slate-200 dark:border-[#273545] rounded-lg text-xs font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1"
+                          className="min-h-[34px] px-2.5 khata-card bg-white dark:bg-[#131b24] border border-slate-200 dark:border-[#273545] rounded-lg text-xs font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1"
                         >
                           {linkCopied ? <Check className="w-3.5 h-3.5 khata-text-accent" /> : <Copy className="w-3.5 h-3.5" />}
                           <span>{linkCopied ? 'Copied' : 'Copy'}</span>
@@ -1019,7 +1019,7 @@ export const KhataView: React.FC<KhataViewProps> = ({
                     <p className="text-sm text-slate-500 dark:text-slate-400 text-center py-4">No entries recorded.</p>
                   ) : (
                     activeAccounting.computedLedger.map((entry, idx) => (
-                      <div key={`${entry.id}-${idx}`} className={`border border-slate-200 dark:border-[#273545] bg-white dark:bg-[#192330] rounded-xl ${compact ? 'p-2.5' : 'p-3.5'}`}>
+                      <div key={`${entry.id}-${idx}`} className={`khata-surface-muted border border-slate-200 dark:border-[#273545] bg-white dark:bg-[#192330] rounded-xl ${compact ? 'p-2.5' : 'p-3.5'}`}>
                         <div className="flex items-center justify-between">
                           <span className="text-sm font-bold text-slate-900 dark:text-slate-100">
                             {entry.type === 'bill' ? 'Ration Taken (Udhar)' : 'Payment Received'}
@@ -1138,7 +1138,7 @@ export const KhataView: React.FC<KhataViewProps> = ({
                 </form>
 
                 {/* Personal Ledger Link Security & Revocation */}
-                <div className="p-4 bg-white dark:bg-[#192330] border border-slate-200 dark:border-[#273545] rounded-2xl space-y-3">
+                <div className="p-4 khata-card bg-white dark:bg-[#192330] border border-slate-200 dark:border-[#273545] rounded-2xl space-y-3">
                   <div className="flex items-center justify-between gap-2">
                     <h4 className="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wide">
                       Personal Ledger Link
@@ -1156,7 +1156,7 @@ export const KhataView: React.FC<KhataViewProps> = ({
 
                   {activeCustomer.shareUrl ? (
                     <div className="space-y-2.5">
-                      <div className="p-2.5 bg-slate-50 dark:bg-[#131b24] border border-slate-200 dark:border-[#273545] rounded-xl text-[11px] font-mono text-slate-600 dark:text-slate-300 break-all">
+                      <div className="p-2.5 khata-surface-muted bg-slate-50 dark:bg-[#131b24] border border-slate-200 dark:border-[#273545] rounded-xl text-[11px] font-mono text-slate-600 dark:text-slate-300 break-all">
                         {activeCustomer.shareUrl}
                       </div>
                       {(portalExternallyReachable === false ||
@@ -1170,7 +1170,7 @@ export const KhataView: React.FC<KhataViewProps> = ({
                         <button
                           type="button"
                           onClick={() => handleCopyShareUrl(activeCustomer.shareUrl!)}
-                          className="min-h-[40px] px-3 py-1.5 bg-slate-100 dark:bg-[#131b24] hover:bg-slate-200 dark:hover:bg-[#212e3d] text-slate-800 dark:text-slate-200 text-xs font-semibold rounded-xl flex items-center justify-center gap-1.5"
+                          className="min-h-[40px] px-3 py-1.5 khata-surface-muted border bg-slate-100 dark:bg-[#131b24] hover:bg-slate-200 dark:hover:bg-[#212e3d] text-slate-800 dark:text-slate-200 text-xs font-semibold rounded-xl flex items-center justify-center gap-1.5"
                         >
                           <Copy className="w-3.5 h-3.5" />
                           <span>Copy Link</span>
@@ -1219,7 +1219,7 @@ export const KhataView: React.FC<KhataViewProps> = ({
                 </div>
 
                 {/* ACCOUNT MANAGEMENT Section (Protected by Owner Security Auth Gate) */}
-                <div className="p-4 bg-slate-50 dark:bg-[#192330] border border-slate-200 dark:border-[#273545] rounded-2xl space-y-3">
+                <div className="p-4 khata-surface-muted bg-slate-50 dark:bg-[#192330] border border-slate-200 dark:border-[#273545] rounded-2xl space-y-3">
                   <div className="flex items-center justify-between gap-2">
                     <h4 className="text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wide">
                       ACCOUNT MANAGEMENT
@@ -1315,7 +1315,7 @@ export const KhataView: React.FC<KhataViewProps> = ({
                     className={`min-h-[40px] px-3 py-2 text-xs font-bold rounded-xl border transition-colors ${
                       txTypeDraft === 'payment'
                         ? 'bg-emerald-600 text-white border-emerald-600'
-                        : 'bg-slate-50 dark:bg-[#192330] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-[#273545] hover:bg-slate-100 dark:hover:bg-[#212e3d]'
+                        : 'khata-surface-muted bg-slate-50 dark:bg-[#192330] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-[#273545] hover:bg-slate-100 dark:hover:bg-[#212e3d]'
                     }`}
                   >
                     Payment Received (-)
@@ -1326,7 +1326,7 @@ export const KhataView: React.FC<KhataViewProps> = ({
                     className={`min-h-[40px] px-3 py-2 text-xs font-bold rounded-xl border transition-colors ${
                       txTypeDraft === 'bill'
                         ? 'bg-rose-600 text-white border-rose-600'
-                        : 'bg-slate-50 dark:bg-[#192330] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-[#273545] hover:bg-slate-100 dark:hover:bg-[#212e3d]'
+                        : 'khata-surface-muted bg-slate-50 dark:bg-[#192330] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-[#273545] hover:bg-slate-100 dark:hover:bg-[#212e3d]'
                     }`}
                   >
                     Udhar Bill (+)
@@ -1334,7 +1334,7 @@ export const KhataView: React.FC<KhataViewProps> = ({
                 </div>
               </div>
             ) : (
-              <div className="p-2.5 bg-slate-50 dark:bg-[#192330] border border-slate-200 dark:border-[#273545] rounded-xl text-xs font-semibold text-slate-700 dark:text-slate-200">
+              <div className="p-2.5 khata-surface-muted bg-slate-50 dark:bg-[#192330] border border-slate-200 dark:border-[#273545] rounded-xl text-xs font-semibold text-slate-700 dark:text-slate-200">
                 {editingEntry.type === 'bill'
                   ? `POS Udhar Bill (#${editingEntry.billId})`
                   : `POS Payment Entry (#${editingEntry.billId})`}
@@ -1385,7 +1385,7 @@ export const KhataView: React.FC<KhataViewProps> = ({
             </div>
 
             {editingEntry.items && editingEntry.items.length > 0 && (
-              <div className="p-3 bg-slate-50 dark:bg-[#192330] border border-slate-200 dark:border-[#273545] rounded-xl space-y-1 text-xs text-slate-600 dark:text-slate-300">
+              <div className="p-3 khata-surface-muted bg-slate-50 dark:bg-[#192330] border border-slate-200 dark:border-[#273545] rounded-xl space-y-1 text-xs text-slate-600 dark:text-slate-300">
                 <div className="font-semibold text-slate-700 dark:text-slate-200">Recorded Bill Items:</div>
                 {editingEntry.items.map((item, idx) => (
                   <div key={idx} className="flex justify-between gap-2 tabular-nums">
@@ -1405,7 +1405,7 @@ export const KhataView: React.FC<KhataViewProps> = ({
                   onClearTransactionAuth?.();
                   setEditingEntry(null);
                 }}
-                className="min-h-[44px] px-4 py-2 bg-slate-100 dark:bg-[#192330] hover:bg-slate-200 dark:hover:bg-[#212e3d] text-slate-800 dark:text-slate-200 text-sm font-semibold rounded-xl transition-colors"
+                className="min-h-[44px] px-4 py-2 khata-surface-muted border bg-slate-100 dark:bg-[#192330] hover:bg-slate-200 dark:hover:bg-[#212e3d] text-slate-800 dark:text-slate-200 text-sm font-semibold rounded-xl transition-colors"
               >
                 Cancel
               </button>

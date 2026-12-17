@@ -1,7 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { X, Delete, Calculator } from 'lucide-react';
+import { X, Delete } from 'lucide-react';
+import { GlassCalculatorIcon } from './GlassCalculatorIcon';
 import {
   evaluateCalculatorExpression,
+  evaluateCalculatorLivePreview,
   formatCalculatorRawValue,
 } from '../utils/calculatorParser';
 
@@ -17,11 +19,14 @@ export const PopupCalculatorModal: React.FC<PopupCalculatorModalProps> = ({ onCl
   const [evaluatedResult, setEvaluatedResult] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const livePreview = useMemo(() => {
+  const liveEval = useMemo(() => {
     if (!expression.trim() || evaluatedResult !== null) return null;
-    const res = evaluateCalculatorExpression(expression);
-    return res.ok ? res.formatted : null;
+    return evaluateCalculatorLivePreview(expression);
   }, [expression, evaluatedResult]);
+
+  const livePreview = liveEval?.ok ? liveEval.formatted : null;
+  const liveError =
+    liveEval && !liveEval.ok && liveEval.kind === 'error' ? (liveEval.error || 'Error') : null;
 
   const appendChar = useCallback(
     (ch: string) => {
@@ -61,6 +66,14 @@ export const PopupCalculatorModal: React.FC<PopupCalculatorModalProps> = ({ onCl
           }
         }
 
+        // Guard unmatched closing parenthesis
+        if (ch === ')') {
+          const openParens = (prev.match(/\(/g)?.length || 0) - (prev.match(/\)/g)?.length || 0);
+          if (openParens <= 0) {
+            return prev;
+          }
+        }
+
         // Prevent invalid operators right after '(' or when replacing a leading sign
         if ((ch === '×' || ch === '÷' || ch === '%' || ch === ')') && (last === '(' || OPERATORS.has(last))) {
           const prevBeforeLast = prev.slice(-2, -1);
@@ -72,6 +85,10 @@ export const PopupCalculatorModal: React.FC<PopupCalculatorModalProps> = ({ onCl
         }
 
         if (isOp && OPERATORS.has(last)) {
+          return `${prev.slice(0, -1)}${ch}`;
+        }
+
+        if ((isOp || ch === '%' || ch === ')') && last === '.') {
           return `${prev.slice(0, -1)}${ch}`;
         }
 
@@ -215,7 +232,7 @@ export const PopupCalculatorModal: React.FC<PopupCalculatorModalProps> = ({ onCl
         <div className="flex items-center justify-between gap-2 mb-3">
           <div className="flex items-center gap-2">
             <div className="w-8 h-8 rounded-xl khata-badge-accent border flex items-center justify-center">
-              <Calculator className="w-4 h-4" />
+              <GlassCalculatorIcon className="w-5 h-5" />
             </div>
             <div>
               <h3 className="text-sm font-extrabold text-slate-900 dark:text-slate-100 leading-tight">
@@ -253,14 +270,16 @@ export const PopupCalculatorModal: React.FC<PopupCalculatorModalProps> = ({ onCl
                 ? evaluatedResult
                 : livePreview !== null
                   ? `= ${livePreview}`
-                  : expression || '0'}
+                  : liveError !== null
+                    ? 'Error'
+                    : '0'}
             </div>
-            {errorMsg && (
+            {(errorMsg || liveError) && (
               <div
                 className="text-[11px] font-semibold text-rose-600 dark:text-rose-400 mt-1"
                 data-testid="calc-error-display"
               >
-                {errorMsg}
+                {errorMsg || liveError}
               </div>
             )}
           </div>

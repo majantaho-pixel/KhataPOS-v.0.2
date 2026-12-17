@@ -212,7 +212,7 @@ export const AuthGateModal: React.FC<AuthGateModalProps> = ({
               <button
                 type="button"
                 onClick={onCancel}
-                className="min-h-[44px] px-4 py-2 bg-slate-100 dark:bg-[#192330] hover:bg-slate-200 dark:hover:bg-[#212e3d] text-slate-800 dark:text-slate-100 text-sm font-semibold rounded-xl"
+                className="min-h-[44px] px-4 py-2 khata-surface-muted border bg-slate-100 dark:bg-[#192330] hover:bg-slate-200 dark:hover:bg-[#212e3d] text-slate-800 dark:text-slate-100 text-sm font-semibold rounded-xl"
               >
                 Cancel
               </button>
@@ -346,7 +346,7 @@ export const AuthGateModal: React.FC<AuthGateModalProps> = ({
                   setRecoveryMode(false);
                   setErrorMsg('');
                 }}
-                className="min-h-[42px] bg-slate-100 dark:bg-[#192330] hover:bg-slate-200 dark:hover:bg-[#212e3d] text-slate-800 dark:text-slate-100 text-xs font-semibold rounded-xl"
+                className="min-h-[42px] khata-surface-muted border bg-slate-100 dark:bg-[#192330] hover:bg-slate-200 dark:hover:bg-[#212e3d] text-slate-800 dark:text-slate-100 text-xs font-semibold rounded-xl"
               >
                 Back to PIN
               </button>

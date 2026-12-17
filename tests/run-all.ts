@@ -14,6 +14,7 @@ import {
 } from '../src/utils/ledgerAccounting.ts';
 import {
   evaluateCalculatorExpression,
+  evaluateCalculatorLivePreview,
   isIncompleteCalculatorExpression,
 } from '../src/utils/calculatorParser.ts';
 import {
@@ -4204,6 +4205,197 @@ async function runTests(): Promise<void> {
       const appSrc = readSrc('src/App.tsx');
       assert.ok(appSrc.includes('<GlassCalculatorIcon'));
       assert.equal(appSrc.includes('<Calculator className='), false);
+    });
+
+    await test('Global Premium Pearl Surface Design System covers Light Mode, Dark Mode, theme buttons, and inputs without altering 7 themes or financial colors', async () => {
+      const readSrc = (rel: string) => fs.readFileSync(path.resolve(process.cwd(), rel), 'utf8');
+      const cssSrc = readSrc('src/index.css');
+
+      // 1. Both Light Mode (:root) and Dark Mode (:root.dark) define centralized Pearl surface variables
+      for (const token of [
+        '--khata-pearl-card-bg',
+        '--khata-pearl-muted-bg',
+        '--khata-pearl-header-bg',
+        '--khata-pearl-input-bg',
+        '--khata-pearl-hero-sheen',
+        '--khata-pearl-primary-sheen',
+        '--khata-pearl-soft-sheen',
+        '--khata-pearl-card-shadow',
+        '--khata-pearl-muted-shadow',
+        '--khata-pearl-input-shadow',
+        '--khata-pearl-header-shadow',
+        '--khata-pearl-nav-shadow',
+        '--khata-pearl-primary-shadow',
+        '--khata-pearl-soft-shadow',
+      ]) {
+        assert.ok(cssSrc.includes(token), `index.css missing Pearl token ${token}`);
+      }
+
+      // Verify both Light and Dark Pearl variable blocks exist cleanly
+      const lightPearlStart = cssSrc.indexOf('/* Global Premium Pearl Surface Tokens');
+      const darkPearlStart = cssSrc.indexOf(':root.dark {', lightPearlStart);
+      assert.ok(lightPearlStart > 0 && darkPearlStart > lightPearlStart);
+      const darkPearlBlock = cssSrc.slice(darkPearlStart, cssSrc.indexOf('@layer base', darkPearlStart));
+      assert.ok(darkPearlBlock.includes('--khata-pearl-card-bg'));
+      assert.ok(darkPearlBlock.includes('--khata-pearl-primary-sheen'));
+      assert.ok(darkPearlBlock.includes('--khata-pearl-input-shadow'));
+
+      // 2. Semantic UI classes and inputs reference Pearl variables while preserving print output
+      for (const cls of [
+        '.khata-header',
+        '.khata-card',
+        '.khata-card-interactive',
+        '.khata-surface-muted',
+        '.khata-hero-gradient',
+        '.khata-btn-primary',
+        '.khata-btn-soft',
+        '.khata-badge-accent',
+        '.khata-tab-active',
+        '.khata-option-active',
+        '.khata-switch-on',
+        '.khata-nav-pill',
+        '.khata-nav-bubble',
+      ]) {
+        const idx = cssSrc.indexOf(`${cls} {`);
+        assert.ok(idx > 0, `Missing semantic class ${cls}`);
+        const block = cssSrc.slice(idx, cssSrc.indexOf('}', idx));
+        assert.ok(block.includes('--khata-pearl-'), `${cls} should apply Pearl styling`);
+      }
+      assert.ok(cssSrc.includes('background-image: var(--khata-pearl-input-bg);'));
+      assert.ok(cssSrc.includes('box-shadow: var(--khata-pearl-input-shadow);'));
+
+      // 3. All 7 original color palettes remain intact and Khata financial colors remain untouched
+      assert.equal(COLOR_THEME_PRESETS.length, 7);
+      const khataSrc = readSrc('src/components/KhataView.tsx');
+      assert.ok(khataSrc.includes('#FEF1F2'));
+      assert.ok(khataSrc.includes('#D94350'));
+      assert.ok(khataSrc.includes('#43B879'));
+      assert.ok(khataSrc.includes('khata-surface-muted'));
+
+      const pwaBtnSrc = readSrc('src/components/PWAInstallButton.tsx');
+      assert.ok(pwaBtnSrc.includes('khata-card'));
+      assert.ok(pwaBtnSrc.includes('khata-surface-muted'));
+    });
+
+    await test('Calculator live preview preserves last valid result on pending operators and updates across chained operations', async () => {
+      // Exact examples from specification:
+      // 25 + 25 -> 50 -> + -> 50 -> 10 -> 60
+      const step1 = evaluateCalculatorLivePreview('25 + 25');
+      assert.equal(step1.ok, true);
+      if (step1.ok) {
+        assert.equal(step1.formatted, '50');
+        assert.equal(step1.isExact, true);
+      }
+
+      const step2 = evaluateCalculatorLivePreview('25 + 25 +');
+      assert.equal(step2.ok, true);
+      if (step2.ok) {
+        assert.equal(step2.formatted, '50');
+        assert.equal(step2.isExact, false);
+      }
+
+      const step3 = evaluateCalculatorLivePreview('25 + 25 + 10');
+      assert.equal(step3.ok, true);
+      if (step3.ok) {
+        assert.equal(step3.formatted, '60');
+        assert.equal(step3.isExact, true);
+      }
+
+      // 25 × 25 -> 625 -> ÷ -> 625 -> 5 -> 125
+      const mul1 = evaluateCalculatorLivePreview('25 × 25');
+      assert.equal(mul1.ok && mul1.formatted, '625');
+      const mul2 = evaluateCalculatorLivePreview('25 × 25 ÷');
+      assert.equal(mul2.ok && mul2.formatted, '625');
+      const mul3 = evaluateCalculatorLivePreview('25 × 25 ÷ 5');
+      assert.equal(mul3.ok && mul3.formatted, '125');
+
+      // Additional chained examples & operator precedence:
+      assert.equal(evaluateCalculatorLivePreview('100 − 20 −').ok && (evaluateCalculatorLivePreview('100 − 20 −') as { ok: true; formatted: string }).formatted, '80');
+      assert.equal(evaluateCalculatorLivePreview('10 × 5 ÷').ok && (evaluateCalculatorLivePreview('10 × 5 ÷') as { ok: true; formatted: string }).formatted, '50');
+      assert.equal(evaluateCalculatorLivePreview('10 × 5 ÷ 2').ok && (evaluateCalculatorLivePreview('10 × 5 ÷ 2') as { ok: true; formatted: string }).formatted, '25');
+
+      // Operator precedence on chained input: 10 + 5 × -> 15; 10 + 5 × 2 -> 20; 10 + 5 × 2 − -> 20; 10 + 5 × 2 − 4 -> 16
+      assert.equal((evaluateCalculatorLivePreview('10 + 5 ×') as { ok: true; formatted: string }).formatted, '15');
+      assert.equal((evaluateCalculatorLivePreview('10 + 5 × 2') as { ok: true; formatted: string }).formatted, '20');
+      assert.equal((evaluateCalculatorLivePreview('10 + 5 × 2 −') as { ok: true; formatted: string }).formatted, '20');
+      assert.equal((evaluateCalculatorLivePreview('10 + 5 × 2 − 4') as { ok: true; formatted: string }).formatted, '16');
+
+      // Decimals & percentage chained operations
+      assert.equal((evaluateCalculatorLivePreview('2.5 × 4 ÷') as { ok: true; formatted: string }).formatted, '10');
+      assert.equal((evaluateCalculatorLivePreview('2.5 × 4 ÷ 8') as { ok: true; formatted: string }).formatted, '1.25');
+      assert.equal((evaluateCalculatorLivePreview('1000 − 15% +') as { ok: true; formatted: string }).formatted, '850');
+
+      // Incomplete leading signs & brackets never yield an operator in the result
+      const leadingNeg = evaluateCalculatorLivePreview('−');
+      assert.equal(leadingNeg.ok, false);
+      if (!leadingNeg.ok) assert.equal(leadingNeg.kind, 'incomplete');
+
+      const openParen = evaluateCalculatorLivePreview('25 + (');
+      assert.equal(openParen.ok, true);
+      if (openParen.ok) assert.equal(openParen.formatted, '25');
+
+      // Division by zero reports error safely even with a trailing operator, and recovers on decimal ".5"
+      const divZero = evaluateCalculatorLivePreview('100 ÷ 0');
+      assert.equal(divZero.ok, false);
+      if (!divZero.ok) {
+        assert.equal(divZero.kind, 'error');
+        assert.equal(divZero.error, 'Cannot divide by zero');
+      }
+
+      const divZeroTrailingOp = evaluateCalculatorLivePreview('100 ÷ 0 +');
+      assert.equal(divZeroTrailingOp.ok, false);
+      if (!divZeroTrailingOp.ok) {
+        assert.equal(divZeroTrailingOp.kind, 'error');
+        assert.equal(divZeroTrailingOp.error, 'Cannot divide by zero');
+      }
+
+      const divHalf = evaluateCalculatorLivePreview('100 ÷ 0.5');
+      assert.equal(divHalf.ok && divHalf.formatted, '200');
+
+      // Verify PopupCalculatorModal wires evaluateCalculatorLivePreview and never falls back to raw expression in calc-result-display
+      const calcModalSrc = fs.readFileSync(
+        path.resolve(process.cwd(), 'src/components/PopupCalculatorModal.tsx'),
+        'utf8'
+      );
+      assert.ok(calcModalSrc.includes('evaluateCalculatorLivePreview'));
+      assert.equal(calcModalSrc.includes('livePreview !== null ? `= ${livePreview}` : expression'), false);
+      assert.ok(calcModalSrc.includes("liveError !== null\n                    ? 'Error'\n                    : '0'"));
+      // UI classes remain completely intact
+      assert.ok(calcModalSrc.includes('khata-calc-glass'));
+      assert.ok(calcModalSrc.includes('khata-calc-display-glass'));
+      assert.ok(calcModalSrc.includes('khata-calc-key-op'));
+      assert.ok(calcModalSrc.includes('khata-calc-key-eq'));
+    });
+
+    await test('App Preferences displays Quick Calculator and Quick Calculator popup uses the exact header GlassCalculatorIcon', async () => {
+      const readSrc = (rel: string) => fs.readFileSync(path.resolve(process.cwd(), rel), 'utf8');
+      const settingsSrc = readSrc('src/components/SettingsView.tsx');
+      assert.ok(settingsSrc.includes('>Quick Calculator</div>'));
+      assert.ok(settingsSrc.includes('aria-label="Quick Calculator"'));
+      assert.equal(settingsSrc.includes('>Popup Calculator</div>'), false);
+      assert.ok(settingsSrc.includes('aria-checked={showPopupCalculator}'));
+      assert.ok(settingsSrc.includes('onUpdateShowPopupCalculator(!showPopupCalculator)'));
+
+      const calcModalSrc = readSrc('src/components/PopupCalculatorModal.tsx');
+      assert.ok(calcModalSrc.includes("import { GlassCalculatorIcon } from './GlassCalculatorIcon';"));
+      assert.ok(calcModalSrc.includes('<GlassCalculatorIcon className="w-5 h-5" />'));
+      assert.equal(calcModalSrc.includes('<Calculator'), false);
+
+      const appSrc = readSrc('src/App.tsx');
+      assert.ok(appSrc.includes('<GlassCalculatorIcon className="w-5 h-5" active={calculatorOpen} />'));
+    });
+
+    await test('Settings Store Name & Theme logo uses theme-aware BrandMark synced with all theme palettes', async () => {
+      const readSrc = (rel: string) => fs.readFileSync(path.resolve(process.cwd(), rel), 'utf8');
+      const settingsSrc = readSrc('src/components/SettingsView.tsx');
+      assert.ok(settingsSrc.includes("import { BrandMark } from './SplashLogo';"));
+      assert.ok(settingsSrc.includes('<BrandMark className="w-full h-full" />'));
+      assert.equal(settingsSrc.includes('/pwa-192x192.png'), false);
+
+      const splashSrc = readSrc('src/components/SplashLogo.tsx');
+      assert.ok(splashSrc.includes('--khata-mark-start'));
+      assert.ok(splashSrc.includes('--khata-mark-end'));
+      assert.ok(splashSrc.includes('--khata-accent'));
     });
 
     console.log(`\nAll ${passed} KhataPOS automated tests passed!`);

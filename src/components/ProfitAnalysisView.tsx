@@ -567,7 +567,7 @@ export const ProfitAnalysisView: React.FC<ProfitAnalysisViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setStartModalOpen(false)}
-                  className="min-h-[44px] px-4 py-2 bg-slate-100 dark:bg-[#192330] hover:bg-slate-200 dark:hover:bg-[#212e3d] text-slate-800 dark:text-slate-200 text-xs font-semibold rounded-xl"
+                  className="min-h-[44px] px-4 py-2 khata-surface-muted border bg-slate-100 dark:bg-[#192330] hover:bg-slate-200 dark:hover:bg-[#212e3d] text-slate-800 dark:text-slate-200 text-xs font-semibold rounded-xl"
                 >
                   Cancel
                 </button>
@@ -615,7 +615,7 @@ export const ProfitAnalysisView: React.FC<ProfitAnalysisViewProps> = ({
             </div>
 
             {historicalPeriods.length === 0 ? (
-              <div className="p-6 bg-slate-50 dark:bg-[#192330] border border-slate-200 dark:border-[#273545] rounded-2xl text-center text-xs text-slate-500 dark:text-slate-400">
+              <div className="p-6 khata-surface-muted bg-slate-50 dark:bg-[#192330] border border-slate-200 dark:border-[#273545] rounded-2xl text-center text-xs text-slate-500 dark:text-slate-400">
                 No previous profit periods archived yet. Use "Start New Profit Period" whenever you want to close this cycle and start a fresh one.
               </div>
             ) : (
@@ -636,7 +636,7 @@ export const ProfitAnalysisView: React.FC<ProfitAnalysisViewProps> = ({
                       className={`w-full text-left p-3.5 rounded-2xl border transition-all ${
                         selected
                           ? 'khata-option-active'
-                          : 'bg-white dark:bg-[#192330] border-slate-200 dark:border-[#273545] hover:bg-slate-50 dark:hover:bg-[#212e3d]'
+                          : 'khata-surface-muted bg-white dark:bg-[#192330] border-slate-200 dark:border-[#273545] hover:bg-slate-50 dark:hover:bg-[#212e3d]'
                       }`}
                     >
                       <div className="flex items-center justify-between gap-2">
@@ -664,7 +664,7 @@ export const ProfitAnalysisView: React.FC<ProfitAnalysisViewProps> = ({
                 })}
 
                 {selectedHistoryPeriod && selectedHistorySummary && (
-                  <div className="p-3.5 bg-slate-50 dark:bg-[#192330] border border-slate-200 dark:border-[#273545] rounded-2xl space-y-2 text-xs">
+                  <div className="p-3.5 khata-surface-muted bg-slate-50 dark:bg-[#192330] border border-slate-200 dark:border-[#273545] rounded-2xl space-y-2 text-xs">
                     <div className="font-bold text-slate-900 dark:text-slate-100">
                       Snapshot: {selectedHistoryPeriod.name}
                     </div>

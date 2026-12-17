@@ -190,7 +190,7 @@ export const AccountAuthModal: React.FC<AccountAuthModalProps> = ({
             <button
               type="button"
               onClick={handleCopyRecoveryKey}
-              className="flex-1 min-h-[44px] px-4 py-2 rounded-xl border border-slate-200 dark:border-[#273545] hover:bg-slate-50 dark:hover:bg-[#192330] text-xs font-semibold text-slate-800 dark:text-slate-100 flex items-center justify-center gap-1.5"
+              className="flex-1 min-h-[44px] px-4 py-2 rounded-xl border border-slate-200 dark:border-[#273545] khata-surface-muted hover:bg-slate-50 dark:hover:bg-[#192330] text-xs font-semibold text-slate-800 dark:text-slate-100 flex items-center justify-center gap-1.5"
             >
               {copiedKey ? <Check className="w-4 h-4 khata-text-accent" /> : <Copy className="w-4 h-4" />}
               <span>{copiedKey ? 'Copied' : 'Copy Recovery Key'}</span>
@@ -439,7 +439,7 @@ export const AccountAuthModal: React.FC<AccountAuthModalProps> = ({
                   setOtpInput('');
                   setErrorMsg(null);
                 }}
-                className="min-h-[44px] px-4 py-2 rounded-xl border border-slate-200 dark:border-[#273545] text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-[#192330]"
+                className="min-h-[44px] px-4 py-2 rounded-xl border border-slate-200 dark:border-[#273545] khata-surface-muted text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-[#192330]"
               >
                 Back
               </button>

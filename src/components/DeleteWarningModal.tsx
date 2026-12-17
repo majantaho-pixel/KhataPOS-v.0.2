@@ -80,7 +80,7 @@ export const DeleteWarningModal: React.FC<DeleteWarningModalProps> = ({
           <button
             type="button"
             onClick={onCancel}
-            className="min-h-[44px] px-4 py-2 bg-slate-100 dark:bg-[#192330] hover:bg-slate-200 dark:hover:bg-[#212e3d] text-slate-800 dark:text-slate-100 text-sm font-semibold rounded-xl transition-colors"
+            className="min-h-[44px] px-4 py-2 khata-surface-muted border bg-slate-100 dark:bg-[#192330] hover:bg-slate-200 dark:hover:bg-[#212e3d] text-slate-800 dark:text-slate-100 text-sm font-semibold rounded-xl transition-colors"
           >
             Cancel
           </button>
