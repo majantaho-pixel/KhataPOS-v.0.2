@@ -3,12 +3,89 @@
     <style name="AppTheme.NoActionBarLaunch" parent="Theme.AppCompat.DayNight.NoActionBar">
         <item name="windowActionBar">false</item>
         <item name="windowNoTitle">true</item>
-        <item name="android:windowBackground">@color/khatapos_splash_bg</item>
-        <item name="android:statusBarColor">@color/khatapos_splash_bg</item>
-        <item name="android:navigationBarColor">@color/khatapos_splash_bg</item>
-        <item name="android:windowSplashScreenBackground">@color/khatapos_splash_bg</item>
+        <item name="android:windowBackground">@color/khatapos_launch_neutral_bg</item>
+        <item name="android:statusBarColor">@color/khatapos_launch_neutral_bg</item>
+        <item name="android:navigationBarColor">@color/khatapos_launch_neutral_bg</item>
+        <item name="android:windowSplashScreenBackground">@color/khatapos_launch_neutral_bg</item>
         <item name="android:windowSplashScreenAnimatedIcon">@drawable/transparent_splash_icon</item>
-        <item name="android:windowSplashScreenIconBackgroundColor">@color/khatapos_splash_bg</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">@color/khatapos_launch_neutral_bg</item>
+    </style>
+
+    <style name="AppTheme.Launch.Default" parent="Theme.AppCompat.DayNight.NoActionBar">
+        <item name="windowActionBar">false</item>
+        <item name="windowNoTitle">true</item>
+        <item name="android:windowBackground">@color/khatapos_splash_bg_default</item>
+        <item name="android:statusBarColor">@color/khatapos_splash_bg_default</item>
+        <item name="android:navigationBarColor">@color/khatapos_splash_bg_default</item>
+        <item name="android:windowSplashScreenBackground">@color/khatapos_splash_bg_default</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/transparent_splash_icon</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">@color/khatapos_splash_bg_default</item>
+    </style>
+
+    <style name="AppTheme.Launch.Blue" parent="Theme.AppCompat.DayNight.NoActionBar">
+        <item name="windowActionBar">false</item>
+        <item name="windowNoTitle">true</item>
+        <item name="android:windowBackground">@color/khatapos_splash_bg_blue</item>
+        <item name="android:statusBarColor">@color/khatapos_splash_bg_blue</item>
+        <item name="android:navigationBarColor">@color/khatapos_splash_bg_blue</item>
+        <item name="android:windowSplashScreenBackground">@color/khatapos_splash_bg_blue</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/transparent_splash_icon</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">@color/khatapos_splash_bg_blue</item>
+    </style>
+
+    <style name="AppTheme.Launch.Violet" parent="Theme.AppCompat.DayNight.NoActionBar">
+        <item name="windowActionBar">false</item>
+        <item name="windowNoTitle">true</item>
+        <item name="android:windowBackground">@color/khatapos_splash_bg_violet</item>
+        <item name="android:statusBarColor">@color/khatapos_splash_bg_violet</item>
+        <item name="android:navigationBarColor">@color/khatapos_splash_bg_violet</item>
+        <item name="android:windowSplashScreenBackground">@color/khatapos_splash_bg_violet</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/transparent_splash_icon</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">@color/khatapos_splash_bg_violet</item>
+    </style>
+
+    <style name="AppTheme.Launch.Gold" parent="Theme.AppCompat.DayNight.NoActionBar">
+        <item name="windowActionBar">false</item>
+        <item name="windowNoTitle">true</item>
+        <item name="android:windowBackground">@color/khatapos_splash_bg_gold</item>
+        <item name="android:statusBarColor">@color/khatapos_splash_bg_gold</item>
+        <item name="android:navigationBarColor">@color/khatapos_splash_bg_gold</item>
+        <item name="android:windowSplashScreenBackground">@color/khatapos_splash_bg_gold</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/transparent_splash_icon</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">@color/khatapos_splash_bg_gold</item>
+    </style>
+
+    <style name="AppTheme.Launch.Turquoise" parent="Theme.AppCompat.DayNight.NoActionBar">
+        <item name="windowActionBar">false</item>
+        <item name="windowNoTitle">true</item>
+        <item name="android:windowBackground">@color/khatapos_splash_bg_turquoise</item>
+        <item name="android:statusBarColor">@color/khatapos_splash_bg_turquoise</item>
+        <item name="android:navigationBarColor">@color/khatapos_splash_bg_turquoise</item>
+        <item name="android:windowSplashScreenBackground">@color/khatapos_splash_bg_turquoise</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/transparent_splash_icon</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">@color/khatapos_splash_bg_turquoise</item>
+    </style>
+
+    <style name="AppTheme.Launch.Midnight" parent="Theme.AppCompat.DayNight.NoActionBar">
+        <item name="windowActionBar">false</item>
+        <item name="windowNoTitle">true</item>
+        <item name="android:windowBackground">@color/khatapos_splash_bg_midnight</item>
+        <item name="android:statusBarColor">@color/khatapos_splash_bg_midnight</item>
+        <item name="android:navigationBarColor">@color/khatapos_splash_bg_midnight</item>
+        <item name="android:windowSplashScreenBackground">@color/khatapos_splash_bg_midnight</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/transparent_splash_icon</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">@color/khatapos_splash_bg_midnight</item>
+    </style>
+
+    <style name="AppTheme.Launch.Cream" parent="Theme.AppCompat.DayNight.NoActionBar">
+        <item name="windowActionBar">false</item>
+        <item name="windowNoTitle">true</item>
+        <item name="android:windowBackground">@color/khatapos_splash_bg_cream</item>
+        <item name="android:statusBarColor">@color/khatapos_splash_bg_cream</item>
+        <item name="android:navigationBarColor">@color/khatapos_splash_bg_cream</item>
+        <item name="android:windowSplashScreenBackground">@color/khatapos_splash_bg_cream</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/transparent_splash_icon</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">@color/khatapos_splash_bg_cream</item>
     </style>
     <style name="AppTheme.NoActionBarLaunchBlue" parent="Theme.AppCompat.DayNight.NoActionBar">
         <item name="windowActionBar">false</item><item name="windowNoTitle">true</item>

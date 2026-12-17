@@ -16,6 +16,7 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.RectF;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.pdf.PdfDocument;
 import android.net.Uri;
 import android.os.Build;
@@ -103,6 +104,69 @@ public class ReceiptBridgePlugin extends Plugin {
         return fallbackHex;
     }
 
+    private static String normalizeColorThemeKey(String rawTheme) {
+        if (rawTheme == null) return "default";
+        String candidate = rawTheme.trim().toLowerCase(Locale.ROOT);
+        for (String[] pair : LAUNCHER_THEME_ALIASES) {
+            if (pair[0].equals(candidate)) {
+                return pair[0];
+            }
+        }
+        return "default";
+    }
+
+    private static String resolveDefaultSplashHexForTheme(String colorTheme) {
+        switch (normalizeColorThemeKey(colorTheme)) {
+            case "blue":
+                return "#0369a1";
+            case "violet":
+                return "#5b21b6";
+            case "gold":
+            case "cream":
+                return "#92400e";
+            case "turquoise":
+                return "#0f766e";
+            case "midnight":
+                return "#131321";
+            default:
+                return DEFAULT_EMERALD_HEX;
+        }
+    }
+
+    private static int resolveLaunchStyleResIdForTheme(String colorTheme) {
+        switch (normalizeColorThemeKey(colorTheme)) {
+            case "blue":
+                return R.style.AppTheme_Launch_Blue;
+            case "violet":
+                return R.style.AppTheme_Launch_Violet;
+            case "gold":
+                return R.style.AppTheme_Launch_Gold;
+            case "turquoise":
+                return R.style.AppTheme_Launch_Turquoise;
+            case "midnight":
+                return R.style.AppTheme_Launch_Midnight;
+            case "cream":
+                return R.style.AppTheme_Launch_Cream;
+            default:
+                return R.style.AppTheme_Launch_Default;
+        }
+    }
+
+    static int getPersistedLaunchStyleResId(Context context) {
+        if (context == null) return R.style.AppTheme_Launch_Default;
+        SharedPreferences prefs = context.getSharedPreferences(THEME_PREFS_NAME, Context.MODE_PRIVATE);
+        String colorTheme = normalizeColorThemeKey(prefs.getString(PREF_COLOR_THEME, "default"));
+        return resolveLaunchStyleResIdForTheme(colorTheme);
+    }
+
+    static void applyPersistedActivityTheme(Activity activity) {
+        if (activity == null) return;
+        SharedPreferences prefs = activity.getSharedPreferences(THEME_PREFS_NAME, Context.MODE_PRIVATE);
+        String colorTheme = normalizeColorThemeKey(prefs.getString(PREF_COLOR_THEME, "default"));
+        activity.setTheme(resolveLaunchStyleResIdForTheme(colorTheme));
+        applyPersistedSystemBarTheme(activity, null);
+    }
+
     static void applySystemBarColorsOnUiThread(
         Activity activity,
         WebView webView,
@@ -134,6 +198,7 @@ public class ReceiptBridgePlugin extends Plugin {
             controller.setAppearanceLightNavigationBars(lightNavIcons);
         }
 
+        window.setBackgroundDrawable(new ColorDrawable(bgColor));
         window.getDecorView().setBackgroundColor(bgColor);
         if (webView != null) {
             webView.setBackgroundColor(bgColor);
@@ -143,10 +208,15 @@ public class ReceiptBridgePlugin extends Plugin {
     static void applyPersistedSystemBarTheme(Activity activity, WebView webView) {
         if (activity == null) return;
         SharedPreferences prefs = activity.getSharedPreferences(THEME_PREFS_NAME, Context.MODE_PRIVATE);
-        String statusHex = prefs.getString(PREF_STATUS_BAR_COLOR, DEFAULT_EMERALD_HEX);
-        String navHex = prefs.getString(PREF_NAV_BAR_COLOR, DEFAULT_NAV_HEX);
-        boolean lightNavIcons = prefs.getBoolean(PREF_LIGHT_NAV_ICONS, true);
-        String splashBgHex = prefs.getString(PREF_SPLASH_BG_COLOR, DEFAULT_EMERALD_HEX);
+        String colorTheme = normalizeColorThemeKey(prefs.getString(PREF_COLOR_THEME, "default"));
+        String fallbackSplashHex = resolveDefaultSplashHexForTheme(colorTheme);
+        String statusHex = prefs.getString(PREF_STATUS_BAR_COLOR, fallbackSplashHex);
+        String navHex = prefs.getString(
+            PREF_NAV_BAR_COLOR,
+            "midnight".equals(colorTheme) ? "#131321" : DEFAULT_NAV_HEX
+        );
+        boolean lightNavIcons = prefs.getBoolean(PREF_LIGHT_NAV_ICONS, !"midnight".equals(colorTheme));
+        String splashBgHex = prefs.getString(PREF_SPLASH_BG_COLOR, fallbackSplashHex);
         applySystemBarColorsOnUiThread(activity, webView, statusHex, navHex, lightNavIcons, splashBgHex);
     }
 
@@ -1480,24 +1550,30 @@ public class ReceiptBridgePlugin extends Plugin {
             return;
         }
 
-        final String colorTheme = call.getString("colorTheme", "default");
-        final String statusHex = sanitizeHexOrDefault(call.getString("statusBarColor"), DEFAULT_EMERALD_HEX);
+        final String colorTheme = normalizeColorThemeKey(call.getString("colorTheme", "default"));
+        final String themeFallbackHex = resolveDefaultSplashHexForTheme(colorTheme);
+        final String statusHex = sanitizeHexOrDefault(call.getString("statusBarColor"), themeFallbackHex);
         final String navHex = sanitizeHexOrDefault(call.getString("navigationBarColor"), DEFAULT_NAV_HEX);
         final boolean lightNavIcons = Boolean.TRUE.equals(call.getBoolean("lightNavIcons", true));
-        final String splashBgHex = sanitizeHexOrDefault(call.getString("splashBgColor"), DEFAULT_EMERALD_HEX);
+        final String splashBgHex = sanitizeHexOrDefault(call.getString("splashBgColor"), themeFallbackHex);
 
         activity.getSharedPreferences(THEME_PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
-            .putString(PREF_COLOR_THEME, colorTheme != null ? colorTheme : "default")
+            .putString(PREF_COLOR_THEME, colorTheme)
             .putString(PREF_STATUS_BAR_COLOR, statusHex)
             .putString(PREF_NAV_BAR_COLOR, navHex)
             .putBoolean(PREF_LIGHT_NAV_ICONS, lightNavIcons)
             .putString(PREF_SPLASH_BG_COLOR, splashBgHex)
-            .apply();
+            .commit();
 
         final WebView webView = (getBridge() != null) ? getBridge().getWebView() : null;
         activity.runOnUiThread(() -> {
             try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    activity.getSplashScreen().setSplashScreenTheme(
+                        resolveLaunchStyleResIdForTheme(colorTheme)
+                    );
+                }
                 applySystemBarColorsOnUiThread(
                     activity,
                     webView,
@@ -1597,7 +1673,7 @@ public class ReceiptBridgePlugin extends Plugin {
             context.getSharedPreferences(THEME_PREFS_NAME, Context.MODE_PRIVATE)
                 .edit()
                 .putString(PREF_LAUNCHER_ICON_THEME, normalizedTheme)
-                .apply();
+                .commit();
 
             JSObject ret = new JSObject();
             ret.put("applied", true);

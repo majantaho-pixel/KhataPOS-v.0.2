@@ -11,10 +11,13 @@ import {
 } from './utils/themeManager';
 
 const initialColorTheme = readStoredColorThemePreference();
+const initialPreset = getColorThemePreset(initialColorTheme);
 applyThemeToDocument(readStoredThemePreference(), getSystemPrefersDark(), initialColorTheme);
+document.documentElement.style.setProperty('--khata-boot-bg', initialPreset.splashBg);
+document.documentElement.style.backgroundColor = initialPreset.splashBg;
 const initialRoot = document.getElementById('root');
 if (initialRoot) {
-  initialRoot.style.backgroundColor = getColorThemePreset(initialColorTheme).splashBg;
+  initialRoot.style.backgroundColor = initialPreset.splashBg;
 }
 
 try {

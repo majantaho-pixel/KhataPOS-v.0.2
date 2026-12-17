@@ -17,110 +17,117 @@
             android:launchMode="singleTask"
             android:exported="true" />
 
-        <activity-alias
+        <activity
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode|navigation"
             android:name=".MainActivityDefault"
-            android:targetActivity=".MainActivity"
             android:label="@string/app_name"
             android:icon="@mipmap/ic_launcher"
             android:roundIcon="@mipmap/ic_launcher_round"
-            android:theme="@style/AppTheme.NoActionBarLaunch"
+            android:theme="@style/AppTheme.Launch.Default"
+            android:launchMode="singleTask"
             android:enabled="true"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-        </activity-alias>
+        </activity>
 
-        <activity-alias
+        <activity
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode|navigation"
             android:name=".MainActivityBlue"
-            android:targetActivity=".MainActivity"
             android:label="@string/app_name"
             android:icon="@mipmap/ic_launcher_blue"
             android:roundIcon="@mipmap/ic_launcher_blue"
-            android:theme="@style/AppTheme.NoActionBarLaunchBlue"
+            android:theme="@style/AppTheme.Launch.Blue"
+            android:launchMode="singleTask"
             android:enabled="false"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-        </activity-alias>
+        </activity>
 
-        <activity-alias
+        <activity
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode|navigation"
             android:name=".MainActivityViolet"
-            android:targetActivity=".MainActivity"
             android:label="@string/app_name"
             android:icon="@mipmap/ic_launcher_violet"
             android:roundIcon="@mipmap/ic_launcher_violet"
-            android:theme="@style/AppTheme.NoActionBarLaunchViolet"
+            android:theme="@style/AppTheme.Launch.Violet"
+            android:launchMode="singleTask"
             android:enabled="false"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-        </activity-alias>
+        </activity>
 
-        <activity-alias
+        <activity
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode|navigation"
             android:name=".MainActivityGold"
-            android:targetActivity=".MainActivity"
             android:label="@string/app_name"
             android:icon="@mipmap/ic_launcher_gold"
             android:roundIcon="@mipmap/ic_launcher_gold"
-            android:theme="@style/AppTheme.NoActionBarLaunchGold"
+            android:theme="@style/AppTheme.Launch.Gold"
+            android:launchMode="singleTask"
             android:enabled="false"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-        </activity-alias>
+        </activity>
 
-        <activity-alias
+        <activity
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode|navigation"
             android:name=".MainActivityTurquoise"
-            android:targetActivity=".MainActivity"
             android:label="@string/app_name"
             android:icon="@mipmap/ic_launcher_turquoise"
             android:roundIcon="@mipmap/ic_launcher_turquoise"
-            android:theme="@style/AppTheme.NoActionBarLaunchTurquoise"
+            android:theme="@style/AppTheme.Launch.Turquoise"
+            android:launchMode="singleTask"
             android:enabled="false"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-        </activity-alias>
+        </activity>
 
-        <activity-alias
+        <activity
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode|navigation"
             android:name=".MainActivityMidnight"
-            android:targetActivity=".MainActivity"
             android:label="@string/app_name"
             android:icon="@mipmap/ic_launcher_midnight"
             android:roundIcon="@mipmap/ic_launcher_midnight"
-            android:theme="@style/AppTheme.NoActionBarLaunchMidnight"
+            android:theme="@style/AppTheme.Launch.Midnight"
+            android:launchMode="singleTask"
             android:enabled="false"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-        </activity-alias>
+        </activity>
 
-        <activity-alias
+        <activity
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode|navigation"
             android:name=".MainActivityCream"
-            android:targetActivity=".MainActivity"
             android:label="@string/app_name"
             android:icon="@mipmap/ic_launcher_cream"
             android:roundIcon="@mipmap/ic_launcher_cream"
-            android:theme="@style/AppTheme.NoActionBarLaunchCream"
+            android:theme="@style/AppTheme.Launch.Cream"
+            android:launchMode="singleTask"
             android:enabled="false"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-        </activity-alias>
+        </activity>
 
         <provider
             android:name="androidx.core.content.FileProvider"
@@ -143,6 +150,7 @@
     </application>
 
     <!-- Permissions -->
+
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />

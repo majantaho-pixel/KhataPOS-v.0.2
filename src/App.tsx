@@ -158,7 +158,11 @@ function loadInitialState(): KiranaAppState {
     if (raw) {
       const parsed = JSON.parse(raw);
       if (parsed && Array.isArray(parsed.products) && Array.isArray(parsed.customers)) {
-        return normalizeKiranaState(parsed, false);
+        const normalized = normalizeKiranaState(parsed, false);
+        if (parsed.colorTheme === undefined) {
+          normalized.colorTheme = readStoredColorThemePreference();
+        }
+        return normalized;
       }
     }
     const legacyRaw = localStorage.getItem(LEGACY_STORAGE_KEY);

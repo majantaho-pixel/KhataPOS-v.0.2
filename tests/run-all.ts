@@ -3786,21 +3786,25 @@ async function runTests(): Promise<void> {
       const settingsSrc = readSrc('src/components/SettingsView.tsx');
       assert.equal(settingsSrc.includes('hover:border-emerald-400'), false);
 
-      // 3. Verify AndroidManifest activity-alias setup and all 24 themed icon XML resources exist
+      // 3. Verify AndroidManifest themed launcher activities and all 24 themed icon XML resources exist
       const manifestSrc = readSrc('android/app/src/main/AndroidManifest.xml');
-      for (const alias of [
-        '.MainActivityDefault',
-        '.MainActivityBlue',
-        '.MainActivityViolet',
-        '.MainActivityGold',
-        '.MainActivityTurquoise',
-        '.MainActivityMidnight',
-        '.MainActivityCream',
+      for (const [alias, styleName] of [
+        ['.MainActivityDefault', '@style/AppTheme.Launch.Default'],
+        ['.MainActivityBlue', '@style/AppTheme.Launch.Blue'],
+        ['.MainActivityViolet', '@style/AppTheme.Launch.Violet'],
+        ['.MainActivityGold', '@style/AppTheme.Launch.Gold'],
+        ['.MainActivityTurquoise', '@style/AppTheme.Launch.Turquoise'],
+        ['.MainActivityMidnight', '@style/AppTheme.Launch.Midnight'],
+        ['.MainActivityCream', '@style/AppTheme.Launch.Cream'],
       ]) {
         assert.ok(manifestSrc.includes(`android:name="${alias}"`), `Manifest missing ${alias}`);
+        assert.ok(manifestSrc.includes(`android:theme="${styleName}"`), `Manifest missing ${styleName}`);
       }
-      assert.ok(manifestSrc.includes('android:targetActivity=".MainActivity"'));
-      assert.ok(manifestSrc.includes('.MainActivityDefault"\n            android:targetActivity=".MainActivity"\n            android:label="@string/app_name"\n            android:icon="@mipmap/ic_launcher"\n            android:roundIcon="@mipmap/ic_launcher_round"\n            android:enabled="true"'));
+      assert.ok(
+        manifestSrc.includes(
+          '.MainActivityDefault"\n            android:label="@string/app_name"\n            android:icon="@mipmap/ic_launcher"\n            android:roundIcon="@mipmap/ic_launcher_round"\n            android:theme="@style/AppTheme.Launch.Default"\n            android:launchMode="singleTask"\n            android:enabled="true"'
+        )
+      );
 
       for (const theme of ['blue', 'violet', 'gold', 'turquoise', 'midnight', 'cream']) {
         const resPaths = [
@@ -3842,6 +3846,136 @@ async function runTests(): Promise<void> {
         if (prevWindow === undefined) delete g.window;
         else g.window = prevWindow;
       }
+    });
+
+    await test('Startup eliminates green screen flash across all 7 themes while preserving Welcome Darood Screen', async () => {
+      const readSrc = (rel: string) => fs.readFileSync(path.resolve(process.cwd(), rel), 'utf8');
+
+      // 1. HTML entry must NOT hardcode #047857 on #root and must resolve theme synchronously in <head>
+      const indexHtml = readSrc('index.html');
+      assert.equal(indexHtml.includes('background-color:#047857'), false);
+      assert.ok(indexHtml.includes('background-color:var(--khata-boot-bg, #047857)'));
+      for (const theme of ['default', 'blue', 'violet', 'gold', 'turquoise', 'midnight', 'cream']) {
+        assert.ok(indexHtml.includes(`${theme}:`), `index.html boot script missing ${theme}`);
+      }
+      // Verify inline <head> boot script executes and resolves every theme cleanly (including first launch unset -> default)
+      const scriptMatch = /<script>([\s\S]*?)<\/script>/i.exec(indexHtml);
+      assert.ok(scriptMatch, 'index.html missing synchronous head theme script');
+      const bootScript = scriptMatch[1];
+
+      const g = globalThis as Record<string, unknown>;
+      const prevWin = g.window;
+      const prevDoc = g.document;
+      const prevLS = g.localStorage;
+      const storage = new Map<string, string>();
+      const cls = new Set<string>();
+      const ds: Record<string, string> = {};
+      const props = new Map<string, string>();
+      const docStyle: Record<string, unknown> & { setProperty: (k: string, v: string) => void } = {
+        setProperty: (k: string, v: string) => {
+          props.set(k, v);
+        },
+      };
+      let metaContent = '';
+      g.localStorage = {
+        getItem: (k: string) => storage.get(k) ?? null,
+        setItem: (k: string, v: string) => void storage.set(k, v),
+      };
+      g.window = {
+        matchMedia: () => ({ matches: false }),
+      };
+      g.document = {
+        documentElement: {
+          classList: {
+            toggle: (name: string, force?: boolean) => {
+              if (force) cls.add(name);
+              else cls.delete(name);
+            },
+          },
+          dataset: ds,
+          style: docStyle,
+        },
+        querySelector: (sel: string) =>
+          sel === 'meta[name="theme-color"]'
+            ? {
+                setAttribute: (_a: string, v: string) => {
+                  metaContent = v;
+                },
+              }
+            : null,
+      };
+      try {
+        const runBoot = new Function(bootScript);
+        // Unset (fresh install) -> uses existing default Emerald theme (#047857)
+        runBoot();
+        assert.equal(ds.colorTheme, 'default');
+        assert.equal(props.get('--khata-boot-bg'), '#047857');
+        assert.equal(docStyle.backgroundColor, '#047857');
+
+        // Test every other palette prevents green from appearing on frame 0
+        const expectedBoot: Array<[Parameters<typeof syncNativeLauncherIcon>[0], string, boolean]> = [
+          ['blue', '#0369a1', false],
+          ['violet', '#5b21b6', false],
+          ['gold', '#92400e', false],
+          ['turquoise', '#0f766e', false],
+          ['midnight', '#131321', true],
+          ['cream', '#92400e', false],
+        ];
+        for (const [themeId, expectedBg, expectedDark] of expectedBoot) {
+          storage.set('khatapos_color_theme', themeId);
+          runBoot();
+          assert.equal(ds.colorTheme, themeId);
+          assert.equal(props.get('--khata-boot-bg'), expectedBg);
+          assert.equal(docStyle.backgroundColor, expectedBg);
+          assert.equal(cls.has('dark'), expectedDark);
+          assert.ok(metaContent.length > 0);
+        }
+      } finally {
+        if (prevWin === undefined) delete g.window;
+        else g.window = prevWin;
+        if (prevDoc === undefined) delete g.document;
+        else g.document = prevDoc;
+        if (prevLS === undefined) delete g.localStorage;
+        else g.localStorage = prevLS;
+      }
+
+      // 2. Android launch styles & MainActivity pre-super theme restoration (zero green fallback in AppTheme.NoActionBarLaunch)
+      const stylesXml = readSrc('android/app/src/main/res/values/styles.xml');
+      const stylesV31Xml = readSrc('android/app/src/main/res/values-v31/styles.xml');
+      const nightColorsXml = readSrc('android/app/src/main/res/values-night/colors.xml');
+      assert.ok(nightColorsXml.includes('#0B1117'));
+      assert.equal(
+        stylesXml.slice(stylesXml.indexOf('name="AppTheme.NoActionBarLaunch"'), stylesXml.indexOf('name="AppTheme.Launch.Default"')).includes('khatapos_splash_bg'),
+        false
+      );
+      assert.equal(
+        stylesV31Xml.slice(stylesV31Xml.indexOf('name="AppTheme.NoActionBarLaunch"'), stylesV31Xml.indexOf('name="AppTheme.Launch.Default"')).includes('khatapos_splash_bg'),
+        false
+      );
+      for (const styleSuffix of ['Default', 'Blue', 'Violet', 'Gold', 'Turquoise', 'Midnight', 'Cream']) {
+        assert.ok(stylesXml.includes(`AppTheme.Launch.${styleSuffix}`));
+        assert.ok(stylesV31Xml.includes(`AppTheme.Launch.${styleSuffix}`));
+        const clsFile = `android/app/src/main/java/com/khatapos/app/MainActivity${styleSuffix}.java`;
+        assert.ok(fs.existsSync(path.resolve(process.cwd(), clsFile)), `Missing ${clsFile}`);
+      }
+
+      const mainActSrc = readSrc('android/app/src/main/java/com/khatapos/app/MainActivity.java');
+      assert.ok(
+        mainActSrc.indexOf('ReceiptBridgePlugin.applyPersistedActivityTheme(this)') <
+          mainActSrc.indexOf('super.onCreate(savedInstanceState)')
+      );
+      assert.ok(mainActSrc.includes('setSplashScreenTheme'));
+
+      const pluginSrc = readSrc('android/app/src/main/java/com/khatapos/app/ReceiptBridgePlugin.java');
+      assert.ok(pluginSrc.includes('applyPersistedActivityTheme'));
+      assert.ok(pluginSrc.includes('new ColorDrawable(bgColor)'));
+      assert.ok(pluginSrc.includes('resolveDefaultSplashHexForTheme'));
+
+      // 3. Welcome Darood Splash screen & logo are strictly preserved
+      const splashSrc = readSrc('src/components/SplashLogo.tsx');
+      assert.ok(splashSrc.includes('SPLASH_DUROOD_TEXT'));
+      assert.ok(splashSrc.includes('khata-splash-surface'));
+      assert.ok(splashSrc.includes('KhataPOS'));
     });
 
     console.log(`\nAll ${passed} KhataPOS automated tests passed!`);
