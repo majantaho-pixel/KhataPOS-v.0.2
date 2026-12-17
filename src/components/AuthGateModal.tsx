@@ -179,7 +179,7 @@ export const AuthGateModal: React.FC<AuthGateModalProps> = ({
         role="dialog"
         aria-modal="true"
       >
-        <div className="w-full max-w-md bg-white dark:bg-[#131b24] dark:border dark:border-[#273545] rounded-2xl p-6 shadow-2xl space-y-4">
+        <div className="w-full max-w-md khata-card bg-white dark:bg-[#131b24] border dark:border-[#273545] rounded-2xl p-6 shadow-2xl space-y-4">
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 rounded-xl bg-amber-100 dark:bg-amber-500/20 text-amber-700 dark:text-amber-300 flex items-center justify-center shrink-0">
@@ -217,11 +217,11 @@ export const AuthGateModal: React.FC<AuthGateModalProps> = ({
                 Cancel
               </button>
             )}
-            {onOpenSecuritySettings && (
+              {onOpenSecuritySettings && (
               <button
                 type="button"
                 onClick={onOpenSecuritySettings}
-                className="min-h-[44px] px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold rounded-xl"
+                className="min-h-[44px] px-4 py-2 khata-btn-primary text-white text-sm font-bold rounded-xl"
               >
                 Open Security Setup
               </button>
@@ -236,16 +236,16 @@ export const AuthGateModal: React.FC<AuthGateModalProps> = ({
     <div
       className={`fixed inset-0 z-[90] flex items-center justify-center p-4 ${
         mode === 'app-lock'
-          ? 'bg-emerald-900/95 dark:bg-[#07120e]/95 backdrop-blur-md'
+          ? 'khata-lock-backdrop backdrop-blur-md'
           : 'bg-slate-950/65 dark:bg-slate-950/80 backdrop-blur-xs'
       }`}
       role="dialog"
       aria-modal="true"
     >
-      <div className="w-full max-w-sm bg-white dark:bg-[#131b24] dark:border dark:border-[#273545] rounded-2xl p-6 shadow-2xl space-y-4">
+      <div className="w-full max-w-sm khata-card bg-white dark:bg-[#131b24] border dark:border-[#273545] rounded-2xl p-6 shadow-2xl space-y-4">
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-emerald-100 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-400 flex items-center justify-center shrink-0">
+            <div className="w-10 h-10 rounded-xl khata-badge-accent border flex items-center justify-center shrink-0">
               <Lock className="w-5 h-5" />
             </div>
             <div>
@@ -291,7 +291,7 @@ export const AuthGateModal: React.FC<AuthGateModalProps> = ({
                 setRecoveryMode(false);
                 onVerified();
               }}
-              className="w-full min-h-[44px] bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold rounded-xl"
+              className="w-full min-h-[44px] khata-btn-primary text-white text-sm font-bold rounded-xl"
             >
               Continue
             </button>
@@ -308,7 +308,7 @@ export const AuthGateModal: React.FC<AuthGateModalProps> = ({
                 value={recoveryInput}
                 onChange={(e) => setRecoveryInput(e.target.value)}
                 placeholder="KP-XXXX-XXXX"
-                className="w-full min-h-[44px] px-3.5 py-2 text-sm font-mono uppercase bg-white dark:bg-[#192330] text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-[#273545] rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                className="w-full min-h-[44px] px-3.5 py-2 text-sm font-mono uppercase bg-white dark:bg-[#192330] text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-[#273545] rounded-xl khata-focus"
               />
             </div>
             <div>
@@ -322,7 +322,7 @@ export const AuthGateModal: React.FC<AuthGateModalProps> = ({
                 maxLength={6}
                 value={newPinInput}
                 onChange={(e) => setNewPinInput(e.target.value.replace(/\D/g, ''))}
-                className="w-full min-h-[44px] px-3.5 py-2 text-sm tabular-nums bg-white dark:bg-[#192330] text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-[#273545] rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                className="w-full min-h-[44px] px-3.5 py-2 text-sm tabular-nums bg-white dark:bg-[#192330] text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-[#273545] rounded-xl khata-focus"
               />
             </div>
             <div>
@@ -336,7 +336,7 @@ export const AuthGateModal: React.FC<AuthGateModalProps> = ({
                 maxLength={6}
                 value={confirmPinInput}
                 onChange={(e) => setConfirmPinInput(e.target.value.replace(/\D/g, ''))}
-                className="w-full min-h-[44px] px-3.5 py-2 text-sm tabular-nums bg-white dark:bg-[#192330] text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-[#273545] rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                className="w-full min-h-[44px] px-3.5 py-2 text-sm tabular-nums bg-white dark:bg-[#192330] text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-[#273545] rounded-xl khata-focus"
               />
             </div>
             <div className="grid grid-cols-2 gap-2">
@@ -353,7 +353,7 @@ export const AuthGateModal: React.FC<AuthGateModalProps> = ({
               <button
                 type="submit"
                 disabled={busy}
-                className="min-h-[42px] bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl"
+                className="min-h-[42px] khata-btn-primary text-white text-xs font-bold rounded-xl"
               >
                 Reset PIN
               </button>
@@ -366,7 +366,7 @@ export const AuthGateModal: React.FC<AuthGateModalProps> = ({
                 type="button"
                 disabled={busy || lockSeconds > 0}
                 onClick={tryBiometricAuth}
-                className="w-full min-h-[46px] px-4 py-2.5 bg-emerald-50 dark:bg-emerald-500/15 hover:bg-emerald-100 dark:hover:bg-emerald-500/25 border border-emerald-200 dark:border-emerald-500/35 text-emerald-800 dark:text-emerald-300 text-sm font-bold rounded-xl flex items-center justify-center gap-2 transition-colors disabled:opacity-50"
+                className="w-full min-h-[46px] px-4 py-2.5 khata-btn-soft border text-sm font-bold rounded-xl flex items-center justify-center gap-2 transition-colors disabled:opacity-50"
               >
                 <Fingerprint className="w-5 h-5" />
                 <span>{busy ? 'Waiting for Biometric...' : 'Verify with Biometric'}</span>
@@ -389,14 +389,14 @@ export const AuthGateModal: React.FC<AuthGateModalProps> = ({
                     onChange={(e) => setPinInput(e.target.value.replace(/\D/g, ''))}
                     placeholder="4–6 digit PIN"
                     autoFocus={!hasBiometric}
-                    className="w-full min-h-[46px] px-3.5 py-2 text-lg font-bold tracking-[0.3em] text-center tabular-nums bg-white dark:bg-[#192330] text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-[#273545] rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                    className="w-full min-h-[46px] px-3.5 py-2 text-lg font-bold tracking-[0.3em] text-center tabular-nums bg-white dark:bg-[#192330] text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-[#273545] rounded-xl khata-focus"
                   />
                 </div>
 
                 <button
                   type="submit"
                   disabled={busy || lockSeconds > 0}
-                  className="w-full min-h-[46px] bg-slate-900 dark:bg-emerald-600 hover:bg-slate-800 dark:hover:bg-emerald-700 disabled:opacity-50 text-white text-sm font-bold rounded-xl flex items-center justify-center gap-2 transition-colors"
+                  className="w-full min-h-[46px] khata-btn-primary disabled:opacity-50 text-white text-sm font-bold rounded-xl flex items-center justify-center gap-2 transition-colors"
                 >
                   <KeyRound className="w-4 h-4" />
                   <span>

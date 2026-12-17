@@ -49,8 +49,8 @@ export const RecordsView: React.FC<RecordsViewProps> = ({
               aria-pressed={dateFilter === opt.id}
               className={`min-h-[38px] px-3.5 py-1.5 rounded-xl text-xs font-semibold border transition-colors whitespace-nowrap shrink-0 ${
                 dateFilter === opt.id
-                  ? 'bg-emerald-600 text-white border-emerald-600'
-                  : 'bg-white dark:bg-[#131b24] text-slate-600 dark:text-slate-300 border-slate-200 dark:border-[#273545] hover:text-slate-900 dark:hover:text-slate-100'
+                  ? 'khata-tab-active'
+                  : 'khata-card bg-white dark:bg-[#131b24] text-slate-600 dark:text-slate-300 border-slate-200 dark:border-[#273545] hover:text-slate-900 dark:hover:text-slate-100'
               }`}
             >
               {opt.label}
@@ -64,18 +64,18 @@ export const RecordsView: React.FC<RecordsViewProps> = ({
 
       {/* Three Summary Cards Only */}
       <div className={`grid grid-cols-1 sm:grid-cols-3 ${compact ? 'gap-2' : 'gap-3'}`}>
-        <div className={`bg-white dark:bg-[#131b24] border border-slate-200 dark:border-[#273545] rounded-2xl ${compact ? 'p-3' : 'p-4'}`}>
-          <span className="text-xs text-slate-500 dark:text-slate-400 font-medium">Total Digital Sales</span>
-          <div className="text-xl font-extrabold text-emerald-700 dark:text-emerald-400 tabular-nums mt-1">
+        <div className={`khata-hero-gradient border rounded-2xl ${compact ? 'p-3' : 'p-4'}`}>
+          <span className="text-xs text-slate-600 dark:text-slate-300 font-medium">Total Digital Sales</span>
+          <div className="text-xl font-extrabold khata-text-accent tabular-nums mt-1">
             Rs. {summary.totalDigitalSales.toLocaleString()}
           </div>
-          <div className="text-[11px] text-slate-400 dark:text-slate-500 mt-0.5 tabular-nums">
+          <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
             {summary.completedBillCount}{' '}
             {summary.completedBillCount === 1 ? 'bill' : 'bills'} ({rangeLabel})
           </div>
         </div>
 
-        <div className={`bg-white dark:bg-[#131b24] border border-slate-200 dark:border-[#273545] rounded-2xl ${compact ? 'p-3' : 'p-4'}`}>
+        <div className={`khata-card bg-white dark:bg-[#131b24] border border-slate-200 dark:border-[#273545] rounded-2xl ${compact ? 'p-3' : 'p-4'}`}>
           <span className="text-xs text-slate-500 dark:text-slate-400 font-medium">Cash / Online Collected</span>
           <div className="text-xl font-extrabold text-slate-900 dark:text-slate-100 tabular-nums mt-1">
             Rs. {summary.cashOnlineCollected.toLocaleString()}
@@ -85,7 +85,7 @@ export const RecordsView: React.FC<RecordsViewProps> = ({
           </div>
         </div>
 
-        <div className={`bg-white dark:bg-[#131b24] border border-slate-200 dark:border-[#273545] rounded-2xl ${compact ? 'p-3' : 'p-4'}`}>
+        <div className={`khata-card bg-white dark:bg-[#131b24] border border-slate-200 dark:border-[#273545] rounded-2xl ${compact ? 'p-3' : 'p-4'}`}>
           <span className="text-xs text-slate-500 dark:text-slate-400 font-medium">Total Outstanding Udhar</span>
           <div className="text-xl font-extrabold text-rose-600 dark:text-rose-400 tabular-nums mt-1">
             Rs. {summary.totalOutstandingUdhar.toLocaleString()}

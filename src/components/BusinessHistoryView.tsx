@@ -124,7 +124,7 @@ export const BusinessHistoryView: React.FC<BusinessHistoryViewProps> = ({
 
   return (
     <div className={compact ? 'space-y-3' : 'space-y-4'}>
-      <div className={`bg-white dark:bg-[#131b24] border border-slate-200 dark:border-[#273545] rounded-2xl ${compact ? 'p-3 space-y-2.5' : 'p-4 space-y-3'}`}>
+      <div className={`khata-card bg-white dark:bg-[#131b24] border border-slate-200 dark:border-[#273545] rounded-2xl ${compact ? 'p-3 space-y-2.5' : 'p-4 space-y-3'}`}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
@@ -139,7 +139,7 @@ export const BusinessHistoryView: React.FC<BusinessHistoryViewProps> = ({
           <button
             type="button"
             onClick={() => setSortOrder((prev) => (prev === 'newest' ? 'oldest' : 'newest'))}
-            className="min-h-[38px] px-3 py-1.5 bg-slate-100 dark:bg-[#192330] hover:bg-slate-200 dark:hover:bg-[#212e3d] text-slate-800 dark:text-slate-200 text-xs font-semibold rounded-xl inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
+            className="min-h-[38px] px-3 py-1.5 khata-surface-muted bg-slate-100 dark:bg-[#192330] hover:bg-slate-200 dark:hover:bg-[#212e3d] border border-slate-200/70 dark:border-[#273545] text-slate-800 dark:text-slate-200 text-xs font-semibold rounded-xl inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
           >
             <ArrowUpDown className="w-3.5 h-3.5" />
             <span>{sortOrder === 'newest' ? 'Newest First' : 'Oldest First'}</span>
@@ -155,7 +155,7 @@ export const BusinessHistoryView: React.FC<BusinessHistoryViewProps> = ({
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search bill # or customer..."
-              className="w-full min-h-[42px] pl-10 pr-10 py-2 text-xs sm:text-sm bg-slate-50 dark:bg-[#192330] text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-[#273545] rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-600"
+              className="w-full min-h-[42px] pl-10 pr-10 py-2 text-xs sm:text-sm khata-surface-muted bg-slate-50 dark:bg-[#192330] text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-[#273545] rounded-xl khata-focus"
             />
             {searchQuery.length > 0 && (
               <button
@@ -177,7 +177,7 @@ export const BusinessHistoryView: React.FC<BusinessHistoryViewProps> = ({
             aria-label="Filter bills by customer"
             value={customerFilter}
             onChange={(e) => setCustomerFilter(e.target.value)}
-            className="w-full min-h-[42px] px-3 py-2 text-xs sm:text-sm font-medium bg-slate-50 dark:bg-[#192330] text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-[#273545] rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-600"
+            className="w-full min-h-[42px] px-3 py-2 text-xs sm:text-sm font-medium khata-surface-muted bg-slate-50 dark:bg-[#192330] text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-[#273545] rounded-xl khata-focus"
           >
             <option value="all">All Customers</option>
             <option value="walk-in">Walk-in Customers</option>
@@ -206,8 +206,8 @@ export const BusinessHistoryView: React.FC<BusinessHistoryViewProps> = ({
               onClick={() => setDatePreset(preset.id)}
               className={`min-h-[36px] px-3 py-1 rounded-xl text-xs font-semibold border transition-colors whitespace-nowrap shrink-0 ${
                 datePreset === preset.id
-                  ? 'bg-emerald-600 text-white border-emerald-600'
-                  : 'bg-white dark:bg-[#192330] text-slate-600 dark:text-slate-300 border-slate-200 dark:border-[#273545] hover:text-slate-900 dark:hover:text-slate-100'
+                  ? 'khata-tab-active'
+                  : 'khata-card bg-white dark:bg-[#192330] text-slate-600 dark:text-slate-300 border-slate-200 dark:border-[#273545] hover:text-slate-900 dark:hover:text-slate-100'
               }`}
             >
               {preset.label}
@@ -228,7 +228,7 @@ export const BusinessHistoryView: React.FC<BusinessHistoryViewProps> = ({
                   type="date"
                   value={customFrom}
                   onChange={(e) => setCustomFrom(e.target.value)}
-                  className="w-full min-h-[38px] pl-9 pr-3 py-1.5 text-xs bg-white dark:bg-[#131b24] text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-[#273545] rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                  className="w-full min-h-[38px] pl-9 pr-3 py-1.5 text-xs bg-white dark:bg-[#131b24] text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-[#273545] rounded-lg khata-focus"
                 />
               </div>
             </div>
@@ -243,7 +243,7 @@ export const BusinessHistoryView: React.FC<BusinessHistoryViewProps> = ({
                   type="date"
                   value={customTo}
                   onChange={(e) => setCustomTo(e.target.value)}
-                  className="w-full min-h-[38px] pl-9 pr-3 py-1.5 text-xs bg-white dark:bg-[#131b24] text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-[#273545] rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                  className="w-full min-h-[38px] pl-9 pr-3 py-1.5 text-xs bg-white dark:bg-[#131b24] text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-[#273545] rounded-lg khata-focus"
                 />
               </div>
             </div>
@@ -252,7 +252,7 @@ export const BusinessHistoryView: React.FC<BusinessHistoryViewProps> = ({
       </div>
 
       {filteredAndSortedBills.length === 0 ? (
-        <div className="bg-white dark:bg-[#131b24] border border-slate-200 dark:border-[#273545] rounded-2xl p-8 text-center text-sm text-slate-500 dark:text-slate-400">
+        <div className="khata-card bg-white dark:bg-[#131b24] border border-slate-200 dark:border-[#273545] rounded-2xl p-8 text-center text-sm text-slate-500 dark:text-slate-400">
           {bills.length === 0
             ? 'No bills recorded yet. Complete a sale in Billing to see history here.'
             : 'No bills match the selected date or customer filter.'}
@@ -269,12 +269,12 @@ export const BusinessHistoryView: React.FC<BusinessHistoryViewProps> = ({
                   if (searchQuery) setSearchQuery('');
                   onOpenReceipt(b);
                 }}
-                className={`w-full text-left bg-white dark:bg-[#131b24] border border-slate-200 dark:border-[#273545] hover:border-emerald-300 dark:hover:border-emerald-500/60 rounded-2xl flex items-center justify-between gap-3 transition-all active:scale-[0.99] ${
+                className={`w-full text-left khata-card-interactive bg-white dark:bg-[#131b24] border border-slate-200 dark:border-[#273545] rounded-2xl flex items-center justify-between gap-3 transition-all active:scale-[0.99] ${
                   compact ? 'px-3 py-2.5' : 'p-4'
                 }`}
               >
                 <div className="flex items-center gap-3 min-w-0">
-                  <div className={`${compact ? 'w-8 h-8' : 'w-10 h-10'} rounded-xl bg-slate-100 dark:bg-[#192330] text-slate-600 dark:text-slate-300 flex items-center justify-center shrink-0`}>
+                  <div className={`${compact ? 'w-8 h-8' : 'w-10 h-10'} rounded-xl khata-surface-muted bg-slate-100 dark:bg-[#192330] text-slate-600 dark:text-slate-300 flex items-center justify-center shrink-0`}>
                     <Receipt className="w-4 h-4" />
                   </div>
                   <div className="min-w-0">

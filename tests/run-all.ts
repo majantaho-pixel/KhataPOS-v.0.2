@@ -93,11 +93,18 @@ import {
 import { isTxActionProofValid, resolveProtectedTabAccess } from '../src/utils/security.ts';
 import {
   applyThemeToDocument,
+  COLOR_THEME_PRESETS,
+  COLOR_THEME_STORAGE_KEY,
+  getColorThemePreset,
+  normalizeAppColorTheme,
   normalizeAppTheme,
+  readStoredColorThemePreference,
   readStoredThemePreference,
   resolveEffectiveTheme,
+  saveStoredColorThemePreference,
   saveStoredThemePreference,
   subscribeToSystemThemeChange,
+  syncNativeLauncherIcon,
   THEME_PREFERENCE_STORAGE_KEY,
 } from '../src/utils/themeManager.ts';
 import {
@@ -3312,11 +3319,13 @@ async function runTests(): Promise<void> {
       // Existing customer ledger modal balanceToneClass untouched
       assert.ok(khataSrc.includes("if (status === 'DEBIT') return 'text-rose-600 dark:text-rose-400';"));
 
-      // Scoped Online Status Badge & Active Khata Navigation Bar ONLY when activeTab === 'khata'
-      assert.ok(appSrc.includes("activeTab === 'khata'"));
-      assert.ok(appSrc.includes("const isKhataActive = active && item.id === 'khata';"));
-      assert.ok(appSrc.includes('bg-[#F0F9F3]'));
-      assert.ok(appSrc.includes('text-[#43B879]'));
+      // Navigation bar & header Online Status Badge MUST consume unified theme tokens (no hardcoded green override on Khata tab)
+      assert.equal(appSrc.includes('isKhataActive'), false);
+      assert.equal(appSrc.includes('khata-nav-bubble-khata'), false);
+      assert.equal(appSrc.includes('bg-[#F0F9F3]'), false);
+      assert.equal(appSrc.includes('text-[#43B879]'), false);
+      assert.ok(appSrc.includes("'khata-text-accent'"));
+      assert.ok(appSrc.includes("'khata-badge-accent'"));
 
       // Unrelated screens must NOT contain the Khata-specific hex overrides
       for (const other of [
@@ -3583,6 +3592,256 @@ async function runTests(): Promise<void> {
       assert.ok(javaSrc.includes('Download failed. Please try again.'));
       assert.ok(javaSrc.includes('expectedVersionCode'));
       assert.ok(javaSrc.includes('expectedSha256'));
+    });
+
+    await test('Multi-Theme Color System preserves Emerald default, switches all 6 new palettes live, syncs Android system bars, and wires Floating Pill Navigation', async () => {
+      const readSrc = (rel: string) => fs.readFileSync(path.resolve(process.cwd(), rel), 'utf8');
+
+      // 1. All 7 presets (Default Emerald + 6 new palettes) exist with exact anchor colors
+      const ids = COLOR_THEME_PRESETS.map((p) => p.id);
+      assert.deepEqual(ids, ['default', 'blue', 'violet', 'gold', 'turquoise', 'midnight', 'cream']);
+      assert.equal(getColorThemePreset('turquoise').anchorHex, '#46F0D2');
+      assert.equal(getColorThemePreset('midnight').anchorHex, '#131321');
+      assert.equal(getColorThemePreset('midnight').inherentlyDark, true);
+      assert.equal(getColorThemePreset('cream').anchorHex, '#FBE2B4');
+
+      // Normalization & Midnight dark-mode resolution
+      assert.equal(normalizeAppColorTheme('unknown-palette'), 'default');
+      assert.equal(normalizeAppColorTheme('violet'), 'violet');
+      assert.equal(resolveEffectiveTheme('light', false, 'midnight'), 'dark');
+      assert.equal(resolveEffectiveTheme('light', false, 'cream'), 'light');
+
+      // State normalization keeps default green for existing/unset stores and preserves chosen palette
+      const empty = createEmptyStoreState();
+      const unsetColorState = normalizeKiranaState({ ...empty, colorTheme: undefined });
+      assert.equal(unsetColorState.colorTheme, 'default');
+      const violetState = normalizeKiranaState({ ...empty, colorTheme: 'violet' });
+      assert.equal(violetState.colorTheme, 'violet');
+
+      // Simulated browser DOM + localStorage + native Capacitor bridge call
+      const g = globalThis as Record<string, unknown>;
+      const prevWindow = g.window;
+      const prevDocument = g.document;
+      const prevLocalStorage = g.localStorage;
+
+      const storeMap = new Map<string, string>();
+      const classSet = new Set<string>();
+      const dataset: Record<string, string> = {};
+      const style: Record<string, string> = {};
+      let themeMetaContent = '';
+      const bridgeCalls: Array<Record<string, unknown>> = [];
+
+      g.localStorage = {
+        getItem: (k: string) => storeMap.get(k) ?? null,
+        setItem: (k: string, v: string) => {
+          storeMap.set(k, v);
+        },
+        removeItem: (k: string) => {
+          storeMap.delete(k);
+        },
+      };
+      g.document = {
+        documentElement: {
+          classList: {
+            toggle: (cls: string, force?: boolean) => {
+              const next = typeof force === 'boolean' ? force : !classSet.has(cls);
+              if (next) classSet.add(cls);
+              else classSet.delete(cls);
+              return next;
+            },
+          },
+          dataset,
+          style,
+        },
+        querySelector: (selector: string) =>
+          selector === 'meta[name="theme-color"]'
+            ? {
+                setAttribute: (attr: string, val: string) => {
+                  if (attr === 'content') themeMetaContent = val;
+                },
+              }
+            : null,
+      };
+      g.window = {
+        Capacitor: {
+          isNativePlatform: () => true,
+          Plugins: {
+            ReceiptBridge: {
+              setSystemBarTheme: async (opts: Record<string, unknown>) => {
+                bridgeCalls.push(opts);
+                return { applied: true };
+              },
+            },
+          },
+        },
+      };
+
+      try {
+        assert.equal(readStoredColorThemePreference(), 'default');
+        saveStoredColorThemePreference('turquoise');
+        assert.equal(storeMap.get(COLOR_THEME_STORAGE_KEY), 'turquoise');
+        assert.equal(readStoredColorThemePreference(), 'turquoise');
+
+        assert.equal(applyThemeToDocument('light', false, 'turquoise'), 'light');
+        assert.equal(dataset.colorTheme, 'turquoise');
+        assert.equal(classSet.has('dark'), false);
+        assert.equal(themeMetaContent, getColorThemePreset('turquoise').lightThemeColor);
+
+        // Midnight forces dark rendering and white nav icons
+        assert.equal(applyThemeToDocument('light', false, 'midnight'), 'dark');
+        assert.equal(dataset.colorTheme, 'midnight');
+        assert.equal(classSet.has('dark'), true);
+        assert.equal(bridgeCalls.length, 2);
+        assert.equal(bridgeCalls[0].colorTheme, 'turquoise');
+        assert.equal(bridgeCalls[0].lightNavIcons, true);
+        assert.equal(bridgeCalls[1].colorTheme, 'midnight');
+        assert.equal(bridgeCalls[1].statusBarColor, '#131321');
+        assert.equal(bridgeCalls[1].lightNavIcons, false);
+      } finally {
+        if (prevWindow === undefined) delete g.window;
+        else g.window = prevWindow;
+        if (prevDocument === undefined) delete g.document;
+        else g.document = prevDocument;
+        if (prevLocalStorage === undefined) delete g.localStorage;
+        else g.localStorage = prevLocalStorage;
+      }
+
+      // Verify CSS theme rules, UI wiring, touch feedback tokens, and Android native Java sync
+      const cssSrc = readSrc('src/index.css');
+      for (const themeId of ['violet', 'blue', 'gold', 'turquoise', 'midnight', 'cream']) {
+        assert.ok(cssSrc.includes(`[data-color-theme="${themeId}"]`), `index.css missing ${themeId}`);
+      }
+      for (const cls of ['.khata-app-canvas', '.khata-header', '.khata-card', '.khata-nav-pill', '.khata-nav-bubble', '.khata-btn-primary']) {
+        assert.ok(cssSrc.includes(cls), `index.css missing ${cls}`);
+      }
+
+      const clickSrc = readSrc('src/utils/clickFeedback.ts');
+      assert.ok(clickSrc.includes('--khata-ripple-accent'));
+      assert.ok(clickSrc.includes('--khata-press-accent'));
+
+      const appSrc = readSrc('src/App.tsx');
+      assert.ok(appSrc.includes('khata-nav-pill'));
+      assert.ok(appSrc.includes('khata-nav-bubble'));
+      assert.ok(appSrc.includes('onUpdateColorTheme'));
+
+      const settingsSrc = readSrc('src/components/SettingsView.tsx');
+      assert.ok(settingsSrc.includes('COLOR_THEME_PRESETS'));
+      assert.ok(settingsSrc.includes('Color Theme Palette'));
+
+      const pluginSrc = readSrc('android/app/src/main/java/com/khatapos/app/ReceiptBridgePlugin.java');
+      assert.ok(pluginSrc.includes('public void setSystemBarTheme'));
+      assert.ok(pluginSrc.includes('public void setLauncherIcon'));
+      assert.ok(pluginSrc.includes('WindowInsetsControllerCompat'));
+      assert.ok(pluginSrc.includes('khatapos_theme_prefs'));
+      assert.ok(pluginSrc.includes('PREF_LAUNCHER_ICON_THEME'));
+      assert.ok(pluginSrc.includes('PackageManager.DONT_KILL_APP'));
+
+      const mainActSrc = readSrc('android/app/src/main/java/com/khatapos/app/MainActivity.java');
+      assert.ok(mainActSrc.includes('ReceiptBridgePlugin.applyPersistedSystemBarTheme'));
+    });
+
+    await test('App-Wide Theme Consistency & Android Launcher Icon Variants stay unified across all 5 nav tabs and all 7 palettes', async () => {
+      const readSrc = (rel: string) => fs.readFileSync(path.resolve(process.cwd(), rel), 'utf8');
+
+      // 1. Verify unified theme tokens & zero nav green overrides
+      const cssSrc = readSrc('src/index.css');
+      assert.equal(cssSrc.includes('.khata-nav-bubble-khata'), false);
+
+      const appSrc = readSrc('src/App.tsx');
+      assert.equal(appSrc.includes('isKhataActive'), false);
+      assert.equal(appSrc.includes('khata-nav-bubble-khata'), false);
+      // Verify syncNativeLauncherIcon is invoked inside handleUpdateColorTheme and never inside themeManager.applyThemeToDocument
+      assert.ok(appSrc.includes('syncNativeLauncherIcon(cleanColorTheme)'));
+      const themeMgrSrc = readSrc('src/utils/themeManager.ts');
+      const applyFnBody = themeMgrSrc.slice(
+        themeMgrSrc.indexOf('export function applyThemeToDocument'),
+        themeMgrSrc.indexOf('export function subscribeToSystemThemeChange')
+      );
+      assert.equal(applyFnBody.includes('syncNativeLauncherIcon'), false);
+
+      // 2. Verify app-wide non-semantic emerald focus/button classes were replaced with theme tokens
+      const cartSrc = readSrc('src/components/CartPanel.tsx');
+      assert.equal(cartSrc.includes('khata-text-accent text-emerald-700'), false);
+
+      const histSrc = readSrc('src/components/BusinessHistoryView.tsx');
+      assert.equal(histSrc.includes('focus:ring-emerald-600'), false);
+      assert.ok(histSrc.includes('khata-focus'));
+
+      const stockSrc = readSrc('src/components/StockView.tsx');
+      assert.equal(stockSrc.includes('focus:ring-emerald-600'), false);
+      assert.ok(stockSrc.includes('khata-option-active'));
+
+      const profitSrc = readSrc('src/components/ProfitAnalysisView.tsx');
+      assert.equal(profitSrc.includes('bg-emerald-50/70 dark:bg-emerald-500/15 border-emerald-400'), false);
+      assert.ok(profitSrc.includes('khata-option-active'));
+
+      const khataSrc = readSrc('src/components/KhataView.tsx');
+      assert.equal(khataSrc.includes('focus:ring-emerald-600'), false);
+      assert.equal(khataSrc.includes('focus:ring-[#43B879]'), false);
+      assert.equal(khataSrc.includes('bg-[#43B879]'), false);
+      assert.ok(khataSrc.includes('khata-btn-primary'));
+      assert.ok(khataSrc.includes('khata-btn-soft'));
+      assert.ok(khataSrc.includes('khata-badge-accent'));
+
+      const settingsSrc = readSrc('src/components/SettingsView.tsx');
+      assert.equal(settingsSrc.includes('hover:border-emerald-400'), false);
+
+      // 3. Verify AndroidManifest activity-alias setup and all 24 themed icon XML resources exist
+      const manifestSrc = readSrc('android/app/src/main/AndroidManifest.xml');
+      for (const alias of [
+        '.MainActivityDefault',
+        '.MainActivityBlue',
+        '.MainActivityViolet',
+        '.MainActivityGold',
+        '.MainActivityTurquoise',
+        '.MainActivityMidnight',
+        '.MainActivityCream',
+      ]) {
+        assert.ok(manifestSrc.includes(`android:name="${alias}"`), `Manifest missing ${alias}`);
+      }
+      assert.ok(manifestSrc.includes('android:targetActivity=".MainActivity"'));
+      assert.ok(manifestSrc.includes('.MainActivityDefault"\n            android:targetActivity=".MainActivity"\n            android:label="@string/app_name"\n            android:icon="@mipmap/ic_launcher"\n            android:roundIcon="@mipmap/ic_launcher_round"\n            android:enabled="true"'));
+
+      for (const theme of ['blue', 'violet', 'gold', 'turquoise', 'midnight', 'cream']) {
+        const resPaths = [
+          `android/app/src/main/res/drawable/ic_launcher_bg_${theme}.xml`,
+          `android/app/src/main/res/drawable/ic_launcher_fg_${theme}.xml`,
+          `android/app/src/main/res/mipmap-anydpi/ic_launcher_${theme}.xml`,
+          `android/app/src/main/res/mipmap-anydpi-v26/ic_launcher_${theme}.xml`,
+        ];
+        for (const p of resPaths) {
+          assert.ok(fs.existsSync(path.resolve(process.cwd(), p)), `Missing launcher resource ${p}`);
+        }
+        const fgXml = readSrc(`android/app/src/main/res/drawable/ic_launcher_fg_${theme}.xml`);
+        assert.ok(fgXml.includes('<vector'), `${theme} foreground must be valid VectorDrawable`);
+        assert.ok(fgXml.includes('M16,23'), `${theme} foreground must preserve KhataPOS open-book path`);
+      }
+
+      // 4. Verify syncNativeLauncherIcon bridge payload on explicit invocation
+      const g = globalThis as Record<string, unknown>;
+      const prevWindow = g.window;
+      const launcherCalls: Array<Record<string, unknown>> = [];
+      g.window = {
+        Capacitor: {
+          isNativePlatform: () => true,
+          Plugins: {
+            ReceiptBridge: {
+              setLauncherIcon: async (opts: Record<string, unknown>) => {
+                launcherCalls.push(opts);
+                return { applied: true, changed: true };
+              },
+            },
+          },
+        },
+      };
+      try {
+        syncNativeLauncherIcon('gold');
+        syncNativeLauncherIcon('default');
+        assert.deepEqual(launcherCalls, [{ colorTheme: 'gold' }, { colorTheme: 'default' }]);
+      } finally {
+        if (prevWindow === undefined) delete g.window;
+        else g.window = prevWindow;
+      }
     });
 
     console.log(`\nAll ${passed} KhataPOS automated tests passed!`);

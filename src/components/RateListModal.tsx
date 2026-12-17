@@ -120,7 +120,7 @@ export const RateListModal: React.FC<RateListModalProps> = ({
       aria-labelledby="rate-list-modal-title"
     >
       <div
-        className="w-full sm:max-w-2xl bg-white dark:bg-[#131b24] dark:border dark:border-[#273545] rounded-t-3xl sm:rounded-2xl p-4 sm:p-6 shadow-2xl max-h-[92dvh] overflow-y-auto print-only-receipt"
+        className="w-full sm:max-w-2xl khata-card dark:border dark:border-[#273545] rounded-t-3xl sm:rounded-2xl p-4 sm:p-6 shadow-2xl max-h-[92dvh] overflow-y-auto print-only-receipt"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="w-10 h-1.5 bg-slate-200 dark:bg-[#2c3b4e] rounded-full mx-auto mb-3 sm:hidden no-print" />
@@ -157,7 +157,7 @@ export const RateListModal: React.FC<RateListModalProps> = ({
         )}
 
         {plan.totalProducts === 0 ? (
-          <div className="py-10 text-center bg-slate-50 dark:bg-[#192330] border border-slate-200 dark:border-[#273545] rounded-2xl text-sm text-slate-500 dark:text-slate-400 mb-4">
+          <div className="py-10 text-center khata-surface-muted border border-slate-200 dark:border-[#273545] rounded-2xl text-sm text-slate-500 dark:text-slate-400 mb-4">
             No active products with prices yet. Add products in Stock first to generate a Rate List.
           </div>
         ) : (
@@ -183,7 +183,7 @@ export const RateListModal: React.FC<RateListModalProps> = ({
               type="button"
               disabled={busyAction !== null || plan.totalProducts === 0}
               onClick={handleDownloadPdf}
-              className="min-h-[46px] px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold text-sm rounded-xl flex items-center justify-center gap-2 transition-colors"
+              className="min-h-[46px] px-4 py-2.5 khata-btn-primary disabled:opacity-50 text-white font-bold text-sm rounded-xl flex items-center justify-center gap-2 transition-colors"
             >
               <Download className="w-4 h-4" />
               <span>{busyAction === 'download' ? 'Saving...' : 'Download PDF'}</span>
@@ -203,7 +203,7 @@ export const RateListModal: React.FC<RateListModalProps> = ({
               type="button"
               disabled={busyAction !== null || plan.totalProducts === 0}
               onClick={() => void handlePrint()}
-              className="min-h-[46px] px-4 py-2.5 bg-white dark:bg-[#192330] border border-slate-200 dark:border-[#273545] hover:bg-slate-50 dark:hover:bg-[#212e3d] disabled:opacity-50 text-slate-800 dark:text-slate-100 font-semibold text-sm rounded-xl flex items-center justify-center gap-2 transition-colors"
+              className="min-h-[46px] px-4 py-2.5 khata-card-interactive border border-slate-200 dark:border-[#273545] disabled:opacity-50 text-slate-800 dark:text-slate-100 font-semibold text-sm rounded-xl flex items-center justify-center gap-2 transition-colors"
             >
               <Printer className="w-4 h-4" />
               <span>{busyAction === 'print' ? 'Printing...' : 'Print'}</span>
@@ -213,7 +213,7 @@ export const RateListModal: React.FC<RateListModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="w-full min-h-[42px] bg-slate-900 dark:bg-slate-700 hover:bg-slate-800 dark:hover:bg-slate-600 text-white font-semibold text-sm rounded-xl flex items-center justify-center gap-2 transition-colors"
+            className="w-full min-h-[42px] khata-surface-muted hover:opacity-90 border border-slate-200 dark:border-[#273545] text-slate-800 dark:text-slate-100 font-semibold text-sm rounded-xl flex items-center justify-center gap-2 transition-colors"
           >
             <Check className="w-4 h-4" />
             <span>Done</span>

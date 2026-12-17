@@ -18,8 +18,8 @@ export const BrandMark: React.FC<{ className?: string }> = ({ className = 'w-8 h
   >
     <defs>
       <linearGradient id="khata-mark-grad" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
-        <stop offset="0%" stopColor="#10b981" />
-        <stop offset="100%" stopColor="#047857" />
+        <stop offset="0%" style={{ stopColor: 'var(--khata-mark-start, #10b981)' }} />
+        <stop offset="100%" style={{ stopColor: 'var(--khata-mark-end, #047857)' }} />
       </linearGradient>
     </defs>
     <rect width="64" height="64" rx="16" fill="url(#khata-mark-grad)" />
@@ -34,12 +34,12 @@ export const BrandMark: React.FC<{ className?: string }> = ({ className = 'w-8 h
       d="M24 14h16a2.5 2.5 0 0 1 2.5 2.5V33l-2.6-2-2.6 2-2.6-2-2.7 2-2.6-2-2.6 2-2.8-2V16.5A2.5 2.5 0 0 1 24 14z"
       fill="#ffffff"
     />
-    <rect x="27" y="18.5" width="10" height="2.2" rx="1.1" fill="#059669" />
-    <rect x="27" y="23" width="7.5" height="2" rx="1" fill="#6ee7b7" />
+    <rect x="27" y="18.5" width="10" height="2.2" rx="1.1" style={{ fill: 'var(--khata-accent, #059669)' }} />
+    <rect x="27" y="23" width="7.5" height="2" rx="1" style={{ fill: 'var(--khata-mark-start, #6ee7b7)' }} />
     <circle cx="44" cy="44" r="6.5" fill="#0f172a" />
     <path
       d="M41.2 44l1.9 1.9 3.7-3.7"
-      stroke="#34d399"
+      style={{ stroke: 'var(--khata-mark-start, #34d399)' }}
       strokeWidth="2.2"
       strokeLinecap="round"
       strokeLinejoin="round"
@@ -66,7 +66,7 @@ export const SplashLogo: React.FC<SplashLogoProps> = ({ shopName, onFinish }) =>
       exit={{ opacity: 0 }}
       transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
       onClick={onFinish}
-      className="fixed inset-0 z-[100] bg-emerald-700 flex flex-col items-center justify-center p-6 select-none cursor-pointer"
+      className="fixed inset-0 z-[100] khata-splash-surface bg-emerald-700 flex flex-col items-center justify-center p-6 select-none cursor-pointer"
       role="status"
       aria-label="Opening KhataPOS"
     >
@@ -87,7 +87,7 @@ export const SplashLogo: React.FC<SplashLogoProps> = ({ shopName, onFinish }) =>
         className="w-24 h-24 rounded-3xl bg-white/15 backdrop-blur-sm border border-white/25 p-2.5 shadow-2xl flex items-center justify-center"
       >
         <svg viewBox="0 0 64 64" fill="none" className="w-full h-full">
-          <rect width="64" height="64" rx="16" fill="#059669" />
+          <rect width="64" height="64" rx="16" style={{ fill: 'var(--khata-accent, #059669)' }} />
           {/* Animated Open Khata Book */}
           <motion.path
             d="M16 23c5.5 0 11 1.3 16 4 5-2.7 10.5-4 16-4v22c-5.5 0-11 1.2-16 3.5C27 46.2 21.5 45 16 45V23z"
@@ -117,8 +117,8 @@ export const SplashLogo: React.FC<SplashLogoProps> = ({ shopName, onFinish }) =>
               d="M24 14h16a2.5 2.5 0 0 1 2.5 2.5V33l-2.6-2-2.6 2-2.6-2-2.7 2-2.6-2-2.6 2-2.8-2V16.5A2.5 2.5 0 0 1 24 14z"
               fill="#ffffff"
             />
-            <rect x="27" y="18.5" width="10" height="2.2" rx="1.1" fill="#059669" />
-            <rect x="27" y="23" width="7.5" height="2" rx="1" fill="#6ee7b7" />
+            <rect x="27" y="18.5" width="10" height="2.2" rx="1.1" style={{ fill: 'var(--khata-accent, #059669)' }} />
+            <rect x="27" y="23" width="7.5" height="2" rx="1" style={{ fill: 'var(--khata-mark-start, #6ee7b7)' }} />
           </motion.g>
           {/* Animated Check Badge */}
           <motion.g
@@ -130,7 +130,7 @@ export const SplashLogo: React.FC<SplashLogoProps> = ({ shopName, onFinish }) =>
             <circle cx="44" cy="44" r="6.5" fill="#0f172a" />
             <path
               d="M41.2 44l1.9 1.9 3.7-3.7"
-              stroke="#34d399"
+              style={{ stroke: 'var(--khata-mark-start, #34d399)' }}
               strokeWidth="2.2"
               strokeLinecap="round"
               strokeLinejoin="round"
@@ -146,7 +146,7 @@ export const SplashLogo: React.FC<SplashLogoProps> = ({ shopName, onFinish }) =>
         className="mt-5 text-center"
       >
         <h1 className="text-3xl font-extrabold tracking-tight text-white">KhataPOS</h1>
-        <p className="text-xs font-medium text-emerald-100 mt-1 tracking-wide">
+        <p className="text-xs font-medium khata-splash-subtext mt-1 tracking-wide">
           {shopName.trim() ? shopName.trim() : 'Smart Shop Billing & Digital Khata'}
         </p>
       </motion.div>

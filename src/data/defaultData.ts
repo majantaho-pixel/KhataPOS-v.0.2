@@ -20,6 +20,7 @@ export function createEmptyStoreState(): KiranaAppState {
     language: 'en',
     appearanceDensity: 'comfortable',
     theme: 'system',
+    colorTheme: 'default',
     showPopupCalculator: true,
     posSortMode: 'best_selling',
     security: {
@@ -265,6 +266,16 @@ export function normalizeKiranaState(
       raw.theme === 'light' || raw.theme === 'dark' || raw.theme === 'system'
         ? raw.theme
         : 'system',
+    colorTheme:
+      raw.colorTheme === 'violet' ||
+      raw.colorTheme === 'blue' ||
+      raw.colorTheme === 'gold' ||
+      raw.colorTheme === 'turquoise' ||
+      raw.colorTheme === 'midnight' ||
+      raw.colorTheme === 'cream' ||
+      raw.colorTheme === 'default'
+        ? raw.colorTheme
+        : 'default',
     showPopupCalculator: raw.showPopupCalculator !== false,
     posSortMode: raw.posSortMode === 'alphabetical' ? 'alphabetical' : 'best_selling',
     security: {

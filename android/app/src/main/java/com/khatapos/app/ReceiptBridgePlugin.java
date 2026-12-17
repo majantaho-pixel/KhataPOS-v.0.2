@@ -2,11 +2,13 @@ package com.khatapos.app;
 
 import android.app.Activity;
 import android.content.ClipData;
+import android.content.ComponentName;
 import android.content.ContentResolver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.UriPermission;
+import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
@@ -29,8 +31,13 @@ import android.print.pdf.PrintedPdfDocument;
 import android.provider.DocumentsContract;
 import android.provider.OpenableColumns;
 import android.util.Base64;
+import android.view.Window;
+import android.view.WindowManager;
+import android.webkit.WebView;
 import androidx.activity.result.ActivityResult;
 import androidx.core.content.FileProvider;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
@@ -62,6 +69,86 @@ public class ReceiptBridgePlugin extends Plugin {
     private static final String BACKUP_PREFS_NAME = "khatapos_backup_prefs";
     private static final String PREF_BACKUP_FOLDER_URI = "backup_folder_uri";
     private static final String PREF_BACKUP_FOLDER_LABEL = "backup_folder_label";
+    private static final String THEME_PREFS_NAME = "khatapos_theme_prefs";
+    private static final String PREF_COLOR_THEME = "color_theme";
+    private static final String PREF_LAUNCHER_ICON_THEME = "launcher_icon_theme";
+    private static final String PREF_STATUS_BAR_COLOR = "status_bar_color";
+    private static final String PREF_NAV_BAR_COLOR = "nav_bar_color";
+    private static final String PREF_LIGHT_NAV_ICONS = "light_nav_icons";
+    private static final String PREF_SPLASH_BG_COLOR = "splash_bg_color";
+    private static final String DEFAULT_EMERALD_HEX = "#047857";
+    private static final String DEFAULT_NAV_HEX = "#ffffff";
+    private static final String[][] LAUNCHER_THEME_ALIASES = new String[][] {
+        { "default", ".MainActivityDefault" },
+        { "blue", ".MainActivityBlue" },
+        { "violet", ".MainActivityViolet" },
+        { "gold", ".MainActivityGold" },
+        { "turquoise", ".MainActivityTurquoise" },
+        { "midnight", ".MainActivityMidnight" },
+        { "cream", ".MainActivityCream" },
+    };
+
+    private static String sanitizeHexOrDefault(String hex, String fallbackHex) {
+        if (hex != null) {
+            String trimmed = hex.trim();
+            if (!trimmed.isEmpty()) {
+                try {
+                    Color.parseColor(trimmed);
+                    return trimmed;
+                } catch (IllegalArgumentException ignored) {
+                    // Fall through to default
+                }
+            }
+        }
+        return fallbackHex;
+    }
+
+    static void applySystemBarColorsOnUiThread(
+        Activity activity,
+        WebView webView,
+        String statusHex,
+        String navHex,
+        boolean lightNavIcons,
+        String splashBgHex
+    ) {
+        if (activity == null) return;
+        Window window = activity.getWindow();
+        if (window == null) return;
+
+        int statusColor = Color.parseColor(sanitizeHexOrDefault(statusHex, DEFAULT_EMERALD_HEX));
+        int navColor = Color.parseColor(sanitizeHexOrDefault(navHex, DEFAULT_NAV_HEX));
+        int bgColor = Color.parseColor(sanitizeHexOrDefault(splashBgHex, DEFAULT_EMERALD_HEX));
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+            window.setStatusBarColor(statusColor);
+            window.setNavigationBarColor(navColor);
+        }
+
+        WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(
+            window,
+            window.getDecorView()
+        );
+        if (controller != null) {
+            controller.setAppearanceLightStatusBars(false);
+            controller.setAppearanceLightNavigationBars(lightNavIcons);
+        }
+
+        window.getDecorView().setBackgroundColor(bgColor);
+        if (webView != null) {
+            webView.setBackgroundColor(bgColor);
+        }
+    }
+
+    static void applyPersistedSystemBarTheme(Activity activity, WebView webView) {
+        if (activity == null) return;
+        SharedPreferences prefs = activity.getSharedPreferences(THEME_PREFS_NAME, Context.MODE_PRIVATE);
+        String statusHex = prefs.getString(PREF_STATUS_BAR_COLOR, DEFAULT_EMERALD_HEX);
+        String navHex = prefs.getString(PREF_NAV_BAR_COLOR, DEFAULT_NAV_HEX);
+        boolean lightNavIcons = prefs.getBoolean(PREF_LIGHT_NAV_ICONS, true);
+        String splashBgHex = prefs.getString(PREF_SPLASH_BG_COLOR, DEFAULT_EMERALD_HEX);
+        applySystemBarColorsOnUiThread(activity, webView, statusHex, navHex, lightNavIcons, splashBgHex);
+    }
 
     private static byte[] decodeBase64Payload(String rawInput) {
         if (rawInput == null || rawInput.trim().isEmpty()) {
@@ -1383,5 +1470,143 @@ public class ReceiptBridgePlugin extends Plugin {
                 }
             }
         }).start();
+    }
+
+    @PluginMethod
+    public void setSystemBarTheme(PluginCall call) {
+        Activity activity = getActivity();
+        if (activity == null) {
+            call.reject("Activity unavailable");
+            return;
+        }
+
+        final String colorTheme = call.getString("colorTheme", "default");
+        final String statusHex = sanitizeHexOrDefault(call.getString("statusBarColor"), DEFAULT_EMERALD_HEX);
+        final String navHex = sanitizeHexOrDefault(call.getString("navigationBarColor"), DEFAULT_NAV_HEX);
+        final boolean lightNavIcons = Boolean.TRUE.equals(call.getBoolean("lightNavIcons", true));
+        final String splashBgHex = sanitizeHexOrDefault(call.getString("splashBgColor"), DEFAULT_EMERALD_HEX);
+
+        activity.getSharedPreferences(THEME_PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(PREF_COLOR_THEME, colorTheme != null ? colorTheme : "default")
+            .putString(PREF_STATUS_BAR_COLOR, statusHex)
+            .putString(PREF_NAV_BAR_COLOR, navHex)
+            .putBoolean(PREF_LIGHT_NAV_ICONS, lightNavIcons)
+            .putString(PREF_SPLASH_BG_COLOR, splashBgHex)
+            .apply();
+
+        final WebView webView = (getBridge() != null) ? getBridge().getWebView() : null;
+        activity.runOnUiThread(() -> {
+            try {
+                applySystemBarColorsOnUiThread(
+                    activity,
+                    webView,
+                    statusHex,
+                    navHex,
+                    lightNavIcons,
+                    splashBgHex
+                );
+                JSObject ret = new JSObject();
+                ret.put("applied", true);
+                call.resolve(ret);
+            } catch (Exception ex) {
+                call.reject("Unable to apply system bar theme: " + ex.getMessage());
+            }
+        });
+    }
+
+    private static boolean isLauncherAliasActive(PackageManager pm, ComponentName component, boolean isDefault) {
+        int state = pm.getComponentEnabledSetting(component);
+        return state == PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+            || (state == PackageManager.COMPONENT_ENABLED_STATE_DEFAULT && isDefault);
+    }
+
+    @PluginMethod
+    public void setLauncherIcon(PluginCall call) {
+        Context context = getContext();
+        if (context == null) {
+            call.reject("Context unavailable");
+            return;
+        }
+
+        String rawTheme = call.getString("colorTheme", "default");
+        String normalizedTheme = "default";
+        String targetAliasSuffix = ".MainActivityDefault";
+        if (rawTheme != null) {
+            String candidate = rawTheme.trim().toLowerCase(Locale.ROOT);
+            for (String[] pair : LAUNCHER_THEME_ALIASES) {
+                if (pair[0].equals(candidate)) {
+                    normalizedTheme = pair[0];
+                    targetAliasSuffix = pair[1];
+                    break;
+                }
+            }
+        }
+
+        try {
+            PackageManager pm = context.getPackageManager();
+            String pkgName = context.getPackageName();
+            ComponentName targetComponent = new ComponentName(pkgName, pkgName + targetAliasSuffix);
+            boolean targetIsDefault = "default".equals(normalizedTheme);
+            boolean targetAlreadyActive = isLauncherAliasActive(pm, targetComponent, targetIsDefault);
+            boolean anyOtherActive = false;
+
+            for (String[] pair : LAUNCHER_THEME_ALIASES) {
+                if (pair[0].equals(normalizedTheme)) continue;
+                ComponentName otherComponent = new ComponentName(pkgName, pkgName + pair[1]);
+                if (isLauncherAliasActive(pm, otherComponent, "default".equals(pair[0]))) {
+                    anyOtherActive = true;
+                    break;
+                }
+            }
+
+            if (targetAlreadyActive && !anyOtherActive) {
+                context.getSharedPreferences(THEME_PREFS_NAME, Context.MODE_PRIVATE)
+                    .edit()
+                    .putString(PREF_LAUNCHER_ICON_THEME, normalizedTheme)
+                    .apply();
+
+                JSObject ret = new JSObject();
+                ret.put("applied", true);
+                ret.put("changed", false);
+                ret.put("colorTheme", normalizedTheme);
+                ret.put("alias", targetAliasSuffix);
+                call.resolve(ret);
+                return;
+            }
+
+            // Enable target alias first so launcher always has an active MAIN/LAUNCHER entry
+            pm.setComponentEnabledSetting(
+                targetComponent,
+                PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+                PackageManager.DONT_KILL_APP
+            );
+
+            for (String[] pair : LAUNCHER_THEME_ALIASES) {
+                if (pair[0].equals(normalizedTheme)) continue;
+                ComponentName otherComponent = new ComponentName(pkgName, pkgName + pair[1]);
+                if (isLauncherAliasActive(pm, otherComponent, "default".equals(pair[0]))) {
+                    pm.setComponentEnabledSetting(
+                        otherComponent,
+                        PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                        PackageManager.DONT_KILL_APP
+                    );
+                }
+            }
+
+            context.getSharedPreferences(THEME_PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putString(PREF_LAUNCHER_ICON_THEME, normalizedTheme)
+                .apply();
+
+            JSObject ret = new JSObject();
+            ret.put("applied", true);
+            ret.put("changed", true);
+            ret.put("colorTheme", normalizedTheme);
+            ret.put("alias", targetAliasSuffix);
+            call.resolve(ret);
+        } catch (Exception ex) {
+            call.reject("Unable to update launcher icon: " + ex.getMessage());
+        }
     }
 }

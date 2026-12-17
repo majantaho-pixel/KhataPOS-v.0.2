@@ -226,17 +226,17 @@ export const EditInvoiceModal: React.FC<EditInvoiceModalProps> = ({
       <form
         onSubmit={(e) => void handleSubmit(e)}
         onClick={(e) => e.stopPropagation()}
-        className="w-full sm:max-w-2xl bg-white dark:bg-[#131b24] dark:border dark:border-[#273545] rounded-t-3xl sm:rounded-2xl shadow-2xl flex flex-col max-h-[94dvh] overflow-hidden"
+        className="w-full sm:max-w-2xl khata-card dark:border dark:border-[#273545] rounded-t-3xl sm:rounded-2xl shadow-2xl flex flex-col max-h-[94dvh] overflow-hidden"
       >
         <div className="p-4 sm:p-5 border-b border-slate-200 dark:border-[#273545] flex items-start justify-between gap-3 shrink-0">
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <h3 id="edit-invoice-modal-title" className="text-base sm:text-lg font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
-                <FileText className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
+                <FileText className="w-4 h-4 khata-text-accent" />
                 <span>Edit Udhar Invoice</span>
               </h3>
               {(entry.billId || bill?.id) && (
-                <span className="text-[11px] font-mono font-bold px-2 py-0.5 bg-slate-100 dark:bg-[#192330] text-slate-700 dark:text-slate-200 rounded-md">
+                <span className="text-[11px] font-mono font-bold px-2 py-0.5 khata-surface-muted text-slate-700 dark:text-slate-200 rounded-md">
                   Bill #{entry.billId || bill?.id}
                 </span>
               )}
@@ -277,7 +277,7 @@ export const EditInvoiceModal: React.FC<EditInvoiceModalProps> = ({
               <button
                 type="button"
                 onClick={handleAddCustomLine}
-                className="min-h-[34px] px-2.5 py-1 bg-emerald-50 dark:bg-emerald-500/15 hover:bg-emerald-100 dark:hover:bg-emerald-500/25 border border-emerald-200 dark:border-emerald-500/35 text-emerald-800 dark:text-emerald-300 text-xs font-bold rounded-lg inline-flex items-center gap-1 transition-colors"
+                className="min-h-[34px] px-2.5 py-1 khata-btn-soft text-xs font-bold rounded-lg inline-flex items-center gap-1 transition-colors"
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span>Add Custom Product</span>
@@ -285,12 +285,12 @@ export const EditInvoiceModal: React.FC<EditInvoiceModalProps> = ({
             </div>
 
             {products.length > 0 && (
-              <div className="flex items-center gap-2 p-2.5 bg-slate-50 dark:bg-[#192330] border border-slate-200 dark:border-[#273545] rounded-xl">
+              <div className="flex items-center gap-2 p-2.5 khata-surface-muted border border-slate-200 dark:border-[#273545] rounded-xl">
                 <select
                   aria-label="Select store product to add to invoice"
                   value={selectedCatalogId}
                   onChange={(e) => setSelectedCatalogId(e.target.value)}
-                  className="flex-1 min-h-[38px] px-2.5 py-1.5 bg-white dark:bg-[#131b24] border border-slate-200 dark:border-[#273545] rounded-lg text-xs font-medium text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                  className="flex-1 min-h-[38px] px-2.5 py-1.5 bg-white dark:bg-[#131b24] border border-slate-200 dark:border-[#273545] rounded-lg text-xs font-medium text-slate-800 dark:text-slate-100 khata-focus"
                 >
                   <option value="">Quick-add product from store catalog...</option>
                   {products.map((p) => (
@@ -303,7 +303,7 @@ export const EditInvoiceModal: React.FC<EditInvoiceModalProps> = ({
                   type="button"
                   disabled={!selectedCatalogId}
                   onClick={handleAddFromCatalog}
-                  className="min-h-[38px] px-3 py-1.5 bg-slate-900 dark:bg-emerald-600 hover:bg-slate-800 dark:hover:bg-emerald-700 disabled:opacity-40 text-white text-xs font-bold rounded-lg inline-flex items-center gap-1 shrink-0 transition-colors"
+                  className="min-h-[38px] px-3 py-1.5 khata-btn-primary disabled:opacity-40 text-white text-xs font-bold rounded-lg inline-flex items-center gap-1 shrink-0 transition-colors"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   <span>Add</span>
@@ -324,7 +324,7 @@ export const EditInvoiceModal: React.FC<EditInvoiceModalProps> = ({
                 return (
                   <div
                     key={line.lineId}
-                    className="p-3 bg-white dark:bg-[#192330] border border-slate-200 dark:border-[#273545] rounded-xl space-y-2.5 shadow-2xs"
+                    className="p-3 khata-surface-muted border border-slate-200 dark:border-[#273545] rounded-xl space-y-2.5 shadow-2xs"
                   >
                     <div className="flex items-center gap-2">
                       <span className="text-[11px] font-bold text-slate-400 dark:text-slate-500 tabular-nums w-5 shrink-0">
@@ -336,7 +336,7 @@ export const EditInvoiceModal: React.FC<EditInvoiceModalProps> = ({
                         value={line.name}
                         onChange={(e) => handleUpdateLine(line.lineId, { name: e.target.value })}
                         placeholder="Product name (e.g. Sugar / Atta)"
-                        className="flex-1 min-h-[40px] px-3 py-1.5 text-sm font-semibold bg-white dark:bg-[#131b24] text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-[#273545] rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                        className="flex-1 min-h-[40px] px-3 py-1.5 text-sm font-semibold bg-white dark:bg-[#131b24] text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-[#273545] rounded-lg khata-focus"
                       />
                       <button
                         type="button"
@@ -372,7 +372,7 @@ export const EditInvoiceModal: React.FC<EditInvoiceModalProps> = ({
                               qty: Number.isFinite(val) ? val : 0,
                             });
                           }}
-                          className="w-full min-h-[40px] px-2.5 py-1.5 text-sm font-bold tabular-nums bg-white dark:bg-[#131b24] text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-[#273545] rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                          className="w-full min-h-[40px] px-2.5 py-1.5 text-sm font-bold tabular-nums bg-white dark:bg-[#131b24] text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-[#273545] rounded-lg khata-focus"
                         />
                       </div>
 
@@ -384,7 +384,7 @@ export const EditInvoiceModal: React.FC<EditInvoiceModalProps> = ({
                           aria-label={`Product ${index + 1} unit`}
                           value={normUnit}
                           onChange={(e) => handleUpdateLine(line.lineId, { unit: e.target.value })}
-                          className="w-full min-h-[40px] px-2 py-1.5 text-sm font-semibold bg-white dark:bg-[#131b24] text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-[#273545] rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                          className="w-full min-h-[40px] px-2 py-1.5 text-sm font-semibold bg-white dark:bg-[#131b24] text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-[#273545] rounded-lg khata-focus"
                         >
                           {INVOICE_UNIT_OPTIONS.map((opt) => (
                             <option key={opt.value} value={opt.value}>
@@ -414,7 +414,7 @@ export const EditInvoiceModal: React.FC<EditInvoiceModalProps> = ({
                               rate: Number.isFinite(val) ? Math.max(0, val) : 0,
                             });
                           }}
-                          className="w-full min-h-[40px] px-2.5 py-1.5 text-sm font-bold tabular-nums bg-white dark:bg-[#131b24] text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-[#273545] rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                          className="w-full min-h-[40px] px-2.5 py-1.5 text-sm font-bold tabular-nums bg-white dark:bg-[#131b24] text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-[#273545] rounded-lg khata-focus"
                         />
                       </div>
 
@@ -443,7 +443,7 @@ export const EditInvoiceModal: React.FC<EditInvoiceModalProps> = ({
                 type="datetime-local"
                 value={dateDraft}
                 onChange={(e) => setDateDraft(e.target.value)}
-                className="w-full min-h-[42px] px-3 py-2 text-sm tabular-nums bg-white dark:bg-[#192330] text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-[#273545] rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                className="w-full min-h-[42px] px-3 py-2 text-sm tabular-nums bg-white dark:bg-[#192330] text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-[#273545] rounded-xl khata-focus"
               />
             </div>
 
@@ -457,19 +457,19 @@ export const EditInvoiceModal: React.FC<EditInvoiceModalProps> = ({
                 value={noteDraft}
                 onChange={(e) => setNoteDraft(e.target.value)}
                 placeholder="e.g. Adjusted sugar weight or rate"
-                className="w-full min-h-[42px] px-3 py-2 text-sm bg-white dark:bg-[#192330] text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 border border-slate-200 dark:border-[#273545] rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                className="w-full min-h-[42px] px-3 py-2 text-sm bg-white dark:bg-[#192330] text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 border border-slate-200 dark:border-[#273545] rounded-xl khata-focus"
               />
             </div>
           </div>
 
-          <div className="p-3.5 bg-slate-50 dark:bg-[#192330] border border-slate-200 dark:border-[#273545] rounded-2xl space-y-1.5 text-xs">
+          <div className="p-3.5 khata-surface-muted border border-slate-200 dark:border-[#273545] rounded-2xl space-y-1.5 text-xs">
             <div className="flex items-center justify-between text-slate-600 dark:text-slate-400">
               <span>Previous Invoice Total</span>
               <span className="font-semibold tabular-nums">Rs. {previousTotal.toLocaleString()}</span>
             </div>
             <div className="flex items-center justify-between text-slate-900 dark:text-slate-100 text-sm font-extrabold">
               <span>Updated Invoice Grand Total</span>
-              <span className="tabular-nums text-emerald-800 dark:text-emerald-400">
+              <span className="tabular-nums khata-text-accent">
                 Rs. {updatedTotal.toLocaleString()}
               </span>
             </div>
@@ -512,19 +512,19 @@ export const EditInvoiceModal: React.FC<EditInvoiceModalProps> = ({
           </div>
         </div>
 
-        <div className="p-4 sm:p-5 border-t border-slate-200 dark:border-[#273545] bg-white dark:bg-[#131b24] grid grid-cols-2 gap-2.5 shrink-0">
+        <div className="p-4 sm:p-5 border-t border-slate-200 dark:border-[#273545] grid grid-cols-2 gap-2.5 shrink-0">
           <button
             type="button"
             disabled={saving}
             onClick={onClose}
-            className="min-h-[46px] px-4 py-2 bg-slate-100 dark:bg-[#192330] hover:bg-slate-200 dark:hover:bg-[#212e3d] text-slate-800 dark:text-slate-100 text-sm font-semibold rounded-xl transition-colors"
+            className="min-h-[46px] px-4 py-2 khata-surface-muted hover:opacity-90 text-slate-800 dark:text-slate-100 text-sm font-semibold rounded-xl transition-colors"
           >
             Cancel
           </button>
           <button
             type="submit"
             disabled={saving || updatedTotal <= 0}
-            className="min-h-[46px] px-4 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-sm font-bold rounded-xl inline-flex items-center justify-center gap-2 transition-colors shadow-xs"
+            className="min-h-[46px] px-4 py-2 khata-btn-primary disabled:opacity-50 text-white text-sm font-bold rounded-xl inline-flex items-center justify-center gap-2 transition-colors shadow-xs"
           >
             <Save className="w-4 h-4" />
             <span>{saving ? 'Updating Receipt...' : 'Save Updated Invoice'}</span>

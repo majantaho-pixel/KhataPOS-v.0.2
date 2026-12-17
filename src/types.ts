@@ -7,6 +7,14 @@ export type BalanceStatus = 'CREDIT' | 'DEBIT' | 'ZERO';
 export type AppLanguage = 'en' | 'ur';
 export type AppDensity = 'comfortable' | 'compact';
 export type AppTheme = 'light' | 'dark' | 'system';
+export type AppColorTheme =
+  | 'default'
+  | 'violet'
+  | 'blue'
+  | 'gold'
+  | 'turquoise'
+  | 'midnight'
+  | 'cream';
 
 export interface SecuritySettings {
   pinHash?: string | null;
@@ -204,6 +212,7 @@ export interface KiranaAppState {
   language?: AppLanguage;
   appearanceDensity?: AppDensity;
   theme?: AppTheme;
+  colorTheme?: AppColorTheme;
   showPopupCalculator?: boolean;
   posSortMode?: PosSortMode;
   security?: SecuritySettings;

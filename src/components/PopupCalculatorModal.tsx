@@ -207,14 +207,14 @@ export const PopupCalculatorModal: React.FC<PopupCalculatorModalProps> = ({ onCl
       aria-label="Quick Calculator"
     >
       <div
-        className="w-full sm:max-w-[340px] bg-white dark:bg-[#131b24] rounded-t-3xl sm:rounded-2xl p-4 sm:p-5 shadow-2xl border border-slate-200 dark:border-[#273545]"
+        className="w-full sm:max-w-[340px] khata-card bg-white dark:bg-[#131b24] rounded-t-3xl sm:rounded-2xl p-4 sm:p-5 shadow-2xl border border-slate-200 dark:border-[#273545]"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="w-10 h-1.5 bg-slate-200 dark:bg-[#2c3b4e] rounded-full mx-auto mb-2.5 sm:hidden" />
 
         <div className="flex items-center justify-between gap-2 mb-3">
           <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-lg bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 flex items-center justify-center">
+            <div className="w-8 h-8 rounded-lg khata-badge-accent border flex items-center justify-center">
               <Calculator className="w-4 h-4" />
             </div>
             <div>
@@ -315,14 +315,14 @@ export const PopupCalculatorModal: React.FC<PopupCalculatorModalProps> = ({ onCl
           <button
             type="button"
             onClick={() => appendChar('÷')}
-            className="min-h-[46px] rounded-xl bg-emerald-50 dark:bg-emerald-500/15 hover:bg-emerald-100 dark:hover:bg-emerald-500/25 text-emerald-800 dark:text-emerald-300 font-extrabold text-base transition-colors active:scale-[0.97]"
+            className="min-h-[46px] rounded-xl khata-btn-soft border font-extrabold text-base transition-colors active:scale-[0.97]"
           >
             ÷
           </button>
           <button
             type="button"
             onClick={() => appendChar('×')}
-            className="min-h-[46px] rounded-xl bg-emerald-50 dark:bg-emerald-500/15 hover:bg-emerald-100 dark:hover:bg-emerald-500/25 text-emerald-800 dark:text-emerald-300 font-extrabold text-base transition-colors active:scale-[0.97]"
+            className="min-h-[46px] rounded-xl khata-btn-soft border font-extrabold text-base transition-colors active:scale-[0.97]"
           >
             ×
           </button>
@@ -332,7 +332,7 @@ export const PopupCalculatorModal: React.FC<PopupCalculatorModalProps> = ({ onCl
               key={digit}
               type="button"
               onClick={() => appendChar(digit)}
-              className="min-h-[48px] rounded-xl bg-slate-50 dark:bg-[#192330] border border-slate-200 dark:border-[#273545] hover:bg-slate-100 dark:hover:bg-[#212e3d] text-slate-900 dark:text-slate-100 font-bold text-base tabular-nums transition-colors active:scale-[0.97]"
+              className="min-h-[48px] rounded-xl khata-surface-muted bg-slate-50 dark:bg-[#192330] border border-slate-200 dark:border-[#273545] hover:bg-slate-100 dark:hover:bg-[#212e3d] text-slate-900 dark:text-slate-100 font-bold text-base tabular-nums transition-colors active:scale-[0.97]"
             >
               {digit}
             </button>
@@ -340,7 +340,7 @@ export const PopupCalculatorModal: React.FC<PopupCalculatorModalProps> = ({ onCl
           <button
             type="button"
             onClick={() => appendChar('−')}
-            className="min-h-[48px] rounded-xl bg-emerald-50 dark:bg-emerald-500/15 hover:bg-emerald-100 dark:hover:bg-emerald-500/25 text-emerald-800 dark:text-emerald-300 font-extrabold text-base transition-colors active:scale-[0.97]"
+            className="min-h-[48px] rounded-xl khata-btn-soft border font-extrabold text-base transition-colors active:scale-[0.97]"
           >
             −
           </button>
@@ -350,7 +350,7 @@ export const PopupCalculatorModal: React.FC<PopupCalculatorModalProps> = ({ onCl
               key={digit}
               type="button"
               onClick={() => appendChar(digit)}
-              className="min-h-[48px] rounded-xl bg-slate-50 dark:bg-[#192330] border border-slate-200 dark:border-[#273545] hover:bg-slate-100 dark:hover:bg-[#212e3d] text-slate-900 dark:text-slate-100 font-bold text-base tabular-nums transition-colors active:scale-[0.97]"
+              className="min-h-[48px] rounded-xl khata-surface-muted bg-slate-50 dark:bg-[#192330] border border-slate-200 dark:border-[#273545] hover:bg-slate-100 dark:hover:bg-[#212e3d] text-slate-900 dark:text-slate-100 font-bold text-base tabular-nums transition-colors active:scale-[0.97]"
             >
               {digit}
             </button>
@@ -358,7 +358,7 @@ export const PopupCalculatorModal: React.FC<PopupCalculatorModalProps> = ({ onCl
           <button
             type="button"
             onClick={() => appendChar('+')}
-            className="min-h-[48px] rounded-xl bg-emerald-50 dark:bg-emerald-500/15 hover:bg-emerald-100 dark:hover:bg-emerald-500/25 text-emerald-800 dark:text-emerald-300 font-extrabold text-base transition-colors active:scale-[0.97]"
+            className="min-h-[48px] rounded-xl khata-btn-soft border font-extrabold text-base transition-colors active:scale-[0.97]"
           >
             +
           </button>
@@ -368,7 +368,7 @@ export const PopupCalculatorModal: React.FC<PopupCalculatorModalProps> = ({ onCl
               key={digit}
               type="button"
               onClick={() => appendChar(digit)}
-              className="min-h-[48px] rounded-xl bg-slate-50 dark:bg-[#192330] border border-slate-200 dark:border-[#273545] hover:bg-slate-100 dark:hover:bg-[#212e3d] text-slate-900 dark:text-slate-100 font-bold text-base tabular-nums transition-colors active:scale-[0.97]"
+              className="min-h-[48px] rounded-xl khata-surface-muted bg-slate-50 dark:bg-[#192330] border border-slate-200 dark:border-[#273545] hover:bg-slate-100 dark:hover:bg-[#212e3d] text-slate-900 dark:text-slate-100 font-bold text-base tabular-nums transition-colors active:scale-[0.97]"
             >
               {digit}
             </button>
@@ -376,7 +376,7 @@ export const PopupCalculatorModal: React.FC<PopupCalculatorModalProps> = ({ onCl
           <button
             type="button"
             onClick={handleEquals}
-            className="row-span-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xl transition-colors active:scale-[0.97] shadow-xs"
+            className="row-span-2 rounded-xl khata-btn-primary text-white font-extrabold text-xl transition-colors active:scale-[0.97] shadow-xs"
           >
             =
           </button>

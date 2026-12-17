@@ -31,7 +31,7 @@ export const DeleteWarningModal: React.FC<DeleteWarningModalProps> = ({
       aria-labelledby="delete-warning-title"
     >
       <div
-        className="w-full sm:max-w-md bg-white dark:bg-[#131b24] dark:border dark:border-[#273545] rounded-t-3xl sm:rounded-2xl p-5 sm:p-6 shadow-2xl"
+        className="w-full sm:max-w-md khata-card bg-white dark:bg-[#131b24] border dark:border-[#273545] rounded-t-3xl sm:rounded-2xl p-5 sm:p-6 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-3 mb-3">
@@ -63,7 +63,7 @@ export const DeleteWarningModal: React.FC<DeleteWarningModalProps> = ({
         </div>
 
         {requireAck && (
-          <label className="flex items-start gap-2.5 p-3 bg-slate-50 dark:bg-[#192330] border border-slate-200 dark:border-[#273545] rounded-xl mb-4 cursor-pointer select-none">
+          <label className="flex items-start gap-2.5 p-3 khata-surface-muted bg-slate-50 dark:bg-[#192330] border border-slate-200 dark:border-[#273545] rounded-xl mb-4 cursor-pointer select-none">
             <input
               type="checkbox"
               checked={acknowledged}

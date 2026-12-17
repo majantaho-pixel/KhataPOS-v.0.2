@@ -40,7 +40,7 @@ export const AddCustomerModal: React.FC<AddCustomerModalProps> = ({
       aria-labelledby="add-customer-title"
     >
       <div
-        className="w-full sm:max-w-md bg-white dark:bg-[#131b24] dark:border dark:border-[#273545] rounded-t-3xl sm:rounded-2xl p-5 sm:p-6 shadow-2xl"
+        className="w-full sm:max-w-md khata-card bg-white dark:bg-[#131b24] border dark:border-[#273545] rounded-t-3xl sm:rounded-2xl p-5 sm:p-6 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="w-10 h-1.5 bg-slate-200 dark:bg-[#2c3b4e] rounded-full mx-auto mb-3 sm:hidden" />
@@ -69,7 +69,7 @@ export const AddCustomerModal: React.FC<AddCustomerModalProps> = ({
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="e.g. Imran Khan"
-              className="w-full min-h-[44px] px-3.5 py-2.5 text-sm bg-white dark:bg-[#192330] text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 border border-slate-200 dark:border-[#273545] rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-600"
+              className="w-full min-h-[44px] px-3.5 py-2.5 text-sm bg-white dark:bg-[#192330] text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 border border-slate-200 dark:border-[#273545] rounded-xl khata-focus"
             />
           </div>
           <div>
@@ -82,7 +82,7 @@ export const AddCustomerModal: React.FC<AddCustomerModalProps> = ({
               value={phone}
               onChange={(e) => setPhone(e.target.value)}
               placeholder="03001234567 (Optional)"
-              className="w-full min-h-[44px] px-3.5 py-2.5 text-sm tabular-nums bg-white dark:bg-[#192330] text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 border border-slate-200 dark:border-[#273545] rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-600"
+              className="w-full min-h-[44px] px-3.5 py-2.5 text-sm tabular-nums bg-white dark:bg-[#192330] text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 border border-slate-200 dark:border-[#273545] rounded-xl khata-focus"
             />
             <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
               You can save with just a name and add a phone number later for WhatsApp or SMS sharing.
@@ -91,7 +91,7 @@ export const AddCustomerModal: React.FC<AddCustomerModalProps> = ({
 
           <button
             type="submit"
-            className="w-full min-h-[48px] bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm rounded-xl transition-colors"
+            className="w-full min-h-[48px] khata-btn-primary text-white font-bold text-sm rounded-xl transition-colors"
           >
             Save Customer
           </button>

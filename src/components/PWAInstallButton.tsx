@@ -17,8 +17,8 @@ export const PWAInstallButton: React.FC<{ compact?: boolean }> = ({ compact = fa
         onClick={install}
         className={
           compact
-            ? 'min-h-[36px] px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap'
-            : 'min-h-[44px] px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold flex items-center justify-center gap-2 transition-colors whitespace-nowrap'
+            ? 'min-h-[36px] px-3 py-1.5 rounded-xl khata-btn-primary text-white text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap'
+            : 'min-h-[44px] px-4 py-2 rounded-xl khata-btn-primary text-white text-sm font-semibold flex items-center justify-center gap-2 transition-colors whitespace-nowrap'
         }
       >
         <Download className="w-4 h-4" />
@@ -38,7 +38,7 @@ export const PWAInstallButton: React.FC<{ compact?: boolean }> = ({ compact = fa
             : 'min-h-[44px] px-4 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-800 text-sm font-semibold flex items-center justify-center gap-2 transition-colors whitespace-nowrap'
         }
       >
-        <Smartphone className="w-4 h-4 text-emerald-700" />
+        <Smartphone className="w-4 h-4 khata-text-accent" />
         <span>{isIOS ? 'Install on iPhone' : 'Install App'}</span>
       </button>
 

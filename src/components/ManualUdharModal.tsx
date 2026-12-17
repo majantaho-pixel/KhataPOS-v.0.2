@@ -74,7 +74,7 @@ export const ManualUdharModal: React.FC<ManualUdharModalProps> = ({
       aria-labelledby="manual-udhar-title"
     >
       <div
-        className="w-full sm:max-w-md bg-white dark:bg-[#131b24] dark:border dark:border-[#273545] rounded-t-3xl sm:rounded-2xl p-5 sm:p-6 shadow-2xl max-h-[92dvh] overflow-y-auto"
+        className="w-full sm:max-w-md khata-card dark:border dark:border-[#273545] rounded-t-3xl sm:rounded-2xl p-5 sm:p-6 shadow-2xl max-h-[92dvh] overflow-y-auto"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="w-10 h-1.5 bg-slate-200 dark:bg-[#2c3b4e] rounded-full mx-auto mb-3 sm:hidden" />
@@ -123,7 +123,7 @@ export const ManualUdharModal: React.FC<ManualUdharModalProps> = ({
             </span>
 
             {!imageResult ? (
-              <div className="border-2 border-dashed border-slate-300 dark:border-[#324357] rounded-2xl p-4 bg-slate-50 dark:bg-[#192330] text-center space-y-3">
+              <div className="border-2 border-dashed border-slate-300 dark:border-[#324357] rounded-2xl p-4 khata-surface-muted text-center space-y-3">
                 <p className="text-xs text-slate-600 dark:text-slate-300">
                   {processingImg
                     ? 'Optimizing handwritten bill image...'
@@ -134,7 +134,7 @@ export const ManualUdharModal: React.FC<ManualUdharModalProps> = ({
                     type="button"
                     disabled={processingImg}
                     onClick={() => cameraInputRef.current?.click()}
-                    className="min-h-[44px] px-3 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-bold rounded-xl flex items-center justify-center gap-1.5"
+                    className="min-h-[44px] px-3 py-2 khata-btn-primary disabled:opacity-60 text-white text-xs font-bold rounded-xl flex items-center justify-center gap-1.5"
                   >
                     <Camera className="w-4 h-4" />
                     <span>Take Photo</span>
@@ -151,7 +151,7 @@ export const ManualUdharModal: React.FC<ManualUdharModalProps> = ({
                 </div>
               </div>
             ) : (
-              <div className="border border-slate-200 dark:border-[#273545] rounded-2xl p-3 bg-slate-50 dark:bg-[#192330] space-y-2.5">
+              <div className="border border-slate-200 dark:border-[#273545] rounded-2xl p-3 khata-surface-muted space-y-2.5">
                 <div className="max-h-60 overflow-hidden rounded-xl bg-white dark:bg-[#0e151d] border border-slate-200 dark:border-[#273545] flex items-center justify-center">
                   <img
                     src={imageResult.dataUrl}

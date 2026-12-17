@@ -105,7 +105,7 @@ export const AttachmentPreviewModal: React.FC<AttachmentPreviewModalProps> = ({
       aria-labelledby="attachment-preview-title"
     >
       <div
-        className="w-full sm:max-w-xl bg-white dark:bg-[#131b24] dark:border dark:border-[#273545] rounded-t-3xl sm:rounded-2xl p-4 sm:p-5 shadow-2xl max-h-[94dvh] flex flex-col print-only-receipt"
+        className="w-full sm:max-w-xl khata-card dark:border dark:border-[#273545] rounded-t-3xl sm:rounded-2xl p-4 sm:p-5 shadow-2xl max-h-[94dvh] flex flex-col print-only-receipt"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-3 pb-3 border-b border-slate-100 dark:border-[#273545] no-print">
@@ -136,7 +136,7 @@ export const AttachmentPreviewModal: React.FC<AttachmentPreviewModalProps> = ({
           <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wide">
             {attachment.type === 'MANUAL_UDHAR_BILL' ? 'Handwritten Udhar Photo' : 'Digital Receipt'}
           </span>
-          <div className="flex items-center gap-1 bg-slate-100 dark:bg-[#192330] p-1 rounded-xl">
+          <div className="flex items-center gap-1 khata-surface-muted p-1 rounded-xl">
             <button
               type="button"
               onClick={() => setZoom((z) => Math.max(1, Number((z - 0.5).toFixed(1))))}
@@ -197,7 +197,7 @@ export const AttachmentPreviewModal: React.FC<AttachmentPreviewModalProps> = ({
             type="button"
             disabled={busyAction !== null}
             onClick={() => void handleSharePdf()}
-            className="min-h-[44px] px-2.5 py-2 bg-slate-100 dark:bg-[#192330] hover:bg-slate-200 dark:hover:bg-[#212e3d] disabled:opacity-60 text-slate-800 dark:text-slate-100 font-semibold text-xs sm:text-sm rounded-xl flex items-center justify-center gap-1.5"
+            className="min-h-[44px] px-2.5 py-2 khata-surface-muted border border-slate-200 dark:border-[#273545] hover:opacity-90 disabled:opacity-60 text-slate-800 dark:text-slate-100 font-semibold text-xs sm:text-sm rounded-xl flex items-center justify-center gap-1.5"
           >
             <FileText className="w-4 h-4 shrink-0" />
             <span>{busyAction === 'pdf' ? 'Saving...' : 'PDF'}</span>
@@ -207,7 +207,7 @@ export const AttachmentPreviewModal: React.FC<AttachmentPreviewModalProps> = ({
             type="button"
             disabled={busyAction !== null}
             onClick={() => void handlePrint()}
-            className="min-h-[44px] px-2.5 py-2 bg-slate-900 dark:bg-slate-700 hover:bg-slate-800 dark:hover:bg-slate-600 disabled:opacity-60 text-white font-semibold text-xs sm:text-sm rounded-xl flex items-center justify-center gap-1.5"
+            className="min-h-[44px] px-2.5 py-2 khata-btn-primary disabled:opacity-60 text-white font-semibold text-xs sm:text-sm rounded-xl flex items-center justify-center gap-1.5"
           >
             <Printer className="w-4 h-4 shrink-0" />
             <span>{busyAction === 'print' ? 'Printing...' : 'Print'}</span>

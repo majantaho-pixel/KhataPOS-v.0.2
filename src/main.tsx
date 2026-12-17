@@ -2,9 +2,20 @@ import {createRoot} from 'react-dom/client';
 import {registerSW} from 'virtual:pwa-register';
 import App from './App.tsx';
 import './index.css';
-import {applyThemeToDocument, readStoredThemePreference} from './utils/themeManager';
+import {
+  applyThemeToDocument,
+  getColorThemePreset,
+  getSystemPrefersDark,
+  readStoredColorThemePreference,
+  readStoredThemePreference,
+} from './utils/themeManager';
 
-applyThemeToDocument(readStoredThemePreference());
+const initialColorTheme = readStoredColorThemePreference();
+applyThemeToDocument(readStoredThemePreference(), getSystemPrefersDark(), initialColorTheme);
+const initialRoot = document.getElementById('root');
+if (initialRoot) {
+  initialRoot.style.backgroundColor = getColorThemePreset(initialColorTheme).splashBg;
+}
 
 try {
   const isNativeCapacitor = Boolean(

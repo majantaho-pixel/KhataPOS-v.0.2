@@ -46,8 +46,8 @@ export const CartPanel: React.FC<CartPanelProps> = ({
 
   if (cart.length === 0) {
     return (
-      <div className="bg-white dark:bg-[#131b24] border border-slate-200 dark:border-[#273545] rounded-2xl p-6 text-center">
-        <div className="w-12 h-12 rounded-2xl bg-slate-100 dark:bg-[#192330] text-slate-400 dark:text-slate-500 flex items-center justify-center mx-auto mb-3">
+      <div className="khata-card bg-white dark:bg-[#131b24] border border-slate-200 dark:border-[#273545] rounded-2xl p-6 text-center">
+        <div className="w-12 h-12 rounded-2xl khata-surface-muted bg-slate-100 dark:bg-[#192330] text-slate-400 dark:text-slate-500 flex items-center justify-center mx-auto mb-3">
           <ShoppingBag className="w-6 h-6" />
         </div>
         <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">Current Bill is Empty</h3>
@@ -60,7 +60,7 @@ export const CartPanel: React.FC<CartPanelProps> = ({
 
   return (
     <div
-      className={`bg-white dark:bg-[#131b24] border border-slate-200 dark:border-[#273545] rounded-2xl flex flex-col ${
+      className={`khata-card bg-white dark:bg-[#131b24] border border-slate-200 dark:border-[#273545] rounded-2xl flex flex-col ${
         compact ? 'p-3.5' : 'p-4 sm:p-5'
       }`}
     >
@@ -95,7 +95,7 @@ export const CartPanel: React.FC<CartPanelProps> = ({
 
             <div className="flex items-center gap-2 shrink-0">
               {item.type === 'packed' && (
-                <div className="flex items-center border border-slate-200 dark:border-[#273545] rounded-lg bg-slate-50 dark:bg-[#192330]">
+                <div className="flex items-center border border-slate-200 dark:border-[#273545] rounded-lg khata-surface-muted bg-slate-50 dark:bg-[#192330]">
                   <button
                     type="button"
                     onClick={() => onAdjustPackedQty(item.cartId, -1)}
@@ -134,12 +134,12 @@ export const CartPanel: React.FC<CartPanelProps> = ({
       </div>
 
       <div
-        className={`flex items-center justify-between px-3.5 bg-slate-50 dark:bg-[#192330] rounded-xl border border-slate-200/80 dark:border-[#273545] ${
+        className={`flex items-center justify-between px-3.5 khata-surface-muted bg-slate-50 dark:bg-[#192330] rounded-xl border border-slate-200/80 dark:border-[#273545] ${
           compact ? 'py-2 mb-2.5' : 'py-3 mb-4'
         }`}
       >
         <span className="text-sm font-semibold text-slate-700 dark:text-slate-300">Grand Total</span>
-        <span className="text-xl font-extrabold text-emerald-700 dark:text-emerald-400 tabular-nums">
+        <span className="text-xl font-extrabold khata-text-accent tabular-nums">
           Rs. {grandTotal.toLocaleString()}
         </span>
       </div>
@@ -159,8 +159,8 @@ export const CartPanel: React.FC<CartPanelProps> = ({
                   active
                     ? mode === 'Udhar'
                       ? 'bg-rose-600 text-white border-rose-600 shadow-xs'
-                      : 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
-                    : 'bg-white dark:bg-[#192330] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-[#273545] hover:bg-slate-50 dark:hover:bg-[#212e3d]'
+                      : 'khata-tab-active'
+                    : 'khata-card bg-white dark:bg-[#192330] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-[#273545] hover:bg-slate-50 dark:hover:bg-[#212e3d]'
                 }`}
               >
                 {label}
@@ -174,7 +174,7 @@ export const CartPanel: React.FC<CartPanelProps> = ({
         className={`${compact ? 'mb-3 p-2.5' : 'mb-4 p-3'} rounded-xl border ${
           paymentMode === 'Udhar'
             ? 'bg-rose-50/60 dark:bg-rose-500/15 border-rose-200 dark:border-rose-500/35'
-            : 'bg-slate-50 dark:bg-[#192330] border-slate-200 dark:border-[#273545]'
+            : 'khata-surface-muted bg-slate-50 dark:bg-[#192330] border-slate-200 dark:border-[#273545]'
         }`}
       >
         <div className="flex items-center justify-between gap-2 mb-2">
@@ -189,7 +189,7 @@ export const CartPanel: React.FC<CartPanelProps> = ({
           <button
             type="button"
             onClick={onOpenNewCustomer}
-            className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 dark:text-emerald-400 hover:text-emerald-800 dark:hover:text-emerald-300 px-2 py-1 rounded-md hover:bg-white dark:hover:bg-[#212e3d] transition-colors"
+            className="inline-flex items-center gap-1 text-xs font-semibold khata-text-accent px-2 py-1 rounded-md hover:bg-white dark:hover:bg-[#212e3d] transition-colors"
           >
             <UserPlus className="w-3.5 h-3.5" />
             New Customer
@@ -207,10 +207,10 @@ export const CartPanel: React.FC<CartPanelProps> = ({
             id="khata-customer-select"
             value={selectedCustomerId}
             onChange={(e) => onCustomerChange(e.target.value)}
-            className={`w-full min-h-[42px] px-3 py-2 text-sm font-medium bg-white dark:bg-[#131b24] text-slate-900 dark:text-slate-100 border rounded-xl focus:outline-none focus:ring-2 ${
+            className={`w-full min-h-[42px] px-3 py-2 text-sm font-medium bg-white dark:bg-[#131b24] text-slate-900 dark:text-slate-100 border rounded-xl focus:outline-none ${
               paymentMode === 'Udhar'
-                ? 'border-rose-200 dark:border-rose-500/40 focus:ring-rose-500'
-                : 'border-slate-200 dark:border-[#273545] focus:ring-emerald-600'
+                ? 'border-rose-200 dark:border-rose-500/40 focus:ring-2 focus:ring-rose-500'
+                : 'border-slate-200 dark:border-[#273545] khata-focus'
             }`}
           >
             {paymentMode !== 'Udhar' && <option value="">Walk-in Customer (Cash Sale)</option>}
@@ -264,7 +264,7 @@ export const CartPanel: React.FC<CartPanelProps> = ({
         type="button"
         disabled={partialExceedsTotal || isSubmittingBill}
         onClick={onFinalizeBill}
-        className="w-full min-h-[48px] bg-slate-900 dark:bg-emerald-600 hover:bg-slate-800 dark:hover:bg-emerald-500 disabled:opacity-50 active:scale-[0.99] text-white font-bold text-sm rounded-xl flex items-center justify-center gap-2 transition-all shadow-sm"
+        className="w-full min-h-[48px] khata-btn-primary disabled:opacity-50 active:scale-[0.99] text-white font-bold text-sm rounded-xl flex items-center justify-center gap-2 transition-all shadow-sm"
       >
         <ReceiptText className="w-4 h-4" />
         <span>

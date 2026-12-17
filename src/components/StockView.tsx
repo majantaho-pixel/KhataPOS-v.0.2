@@ -238,15 +238,15 @@ export const StockView: React.FC<StockViewProps> = ({
           <button
             type="button"
             onClick={onOpenRateList}
-            className="min-h-[44px] px-3.5 py-2 bg-white dark:bg-[#131b24] border border-slate-200 dark:border-[#273545] hover:bg-slate-50 dark:hover:bg-[#192330] text-slate-800 dark:text-slate-200 text-sm font-semibold rounded-xl flex items-center gap-1.5 transition-colors whitespace-nowrap"
+            className="min-h-[44px] px-3.5 py-2 khata-card bg-white dark:bg-[#131b24] border border-slate-200 dark:border-[#273545] hover:bg-slate-50 dark:hover:bg-[#192330] text-slate-800 dark:text-slate-200 text-sm font-semibold rounded-xl flex items-center gap-1.5 transition-colors whitespace-nowrap"
           >
-            <FileText className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
+            <FileText className="w-4 h-4 khata-text-accent" />
             <span>Rate List</span>
           </button>
           <button
             type="button"
             onClick={() => openModal('new')}
-            className="min-h-[44px] px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold rounded-xl flex items-center gap-1.5 transition-colors whitespace-nowrap"
+            className="min-h-[44px] px-4 py-2 khata-btn-primary text-white text-sm font-semibold rounded-xl flex items-center gap-1.5 transition-colors whitespace-nowrap"
           >
             <Plus className="w-4 h-4" />
             <span>Add Item</span>
@@ -255,8 +255,8 @@ export const StockView: React.FC<StockViewProps> = ({
       </div>
 
       {products.length === 0 ? (
-        <div className="bg-white dark:bg-[#131b24] border border-slate-200 dark:border-[#273545] rounded-2xl p-8 text-center">
-          <div className="w-12 h-12 rounded-2xl bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 flex items-center justify-center mx-auto mb-3">
+        <div className="khata-card bg-white dark:bg-[#131b24] border border-slate-200 dark:border-[#273545] rounded-2xl p-8 text-center">
+          <div className="w-12 h-12 rounded-2xl khata-badge-accent border flex items-center justify-center mx-auto mb-3">
             <Package className="w-6 h-6" />
           </div>
           <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">No Products Added Yet</h3>
@@ -266,7 +266,7 @@ export const StockView: React.FC<StockViewProps> = ({
           <button
             type="button"
             onClick={() => openModal('new')}
-            className="mt-4 min-h-[44px] px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold rounded-xl inline-flex items-center gap-2 transition-colors"
+            className="mt-4 min-h-[44px] px-5 py-2.5 khata-btn-primary text-white text-sm font-semibold rounded-xl inline-flex items-center gap-2 transition-colors"
           >
             <Plus className="w-4 h-4" />
             <span>Add First Product</span>
@@ -282,7 +282,7 @@ export const StockView: React.FC<StockViewProps> = ({
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search inventory..."
-              className={`w-full pl-10 pr-10 bg-white dark:bg-[#192330] border border-slate-200 dark:border-[#273545] rounded-xl text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-600 ${
+              className={`w-full pl-10 pr-10 khata-card bg-white dark:bg-[#192330] border border-slate-200 dark:border-[#273545] rounded-xl text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 khata-focus ${
                 compact ? 'min-h-[40px] py-2' : 'min-h-[44px] py-2.5'
               }`}
             />
@@ -317,8 +317,8 @@ export const StockView: React.FC<StockViewProps> = ({
                 onClick={() => setFilter(tab.id)}
                 className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs font-semibold border transition-colors whitespace-nowrap shrink-0 ${
                   filter === tab.id
-                    ? 'bg-emerald-600 text-white border-emerald-600'
-                    : 'bg-white dark:bg-[#131b24] text-slate-600 dark:text-slate-300 border-slate-200 dark:border-[#273545] hover:text-slate-900 dark:hover:text-slate-100'
+                    ? 'khata-tab-active'
+                    : 'khata-card bg-white dark:bg-[#131b24] text-slate-600 dark:text-slate-300 border-slate-200 dark:border-[#273545] hover:text-slate-900 dark:hover:text-slate-100'
                 }`}
               >
                 {tab.label}
@@ -327,7 +327,7 @@ export const StockView: React.FC<StockViewProps> = ({
           </div>
 
           {filtered.length === 0 ? (
-            <div className="bg-white dark:bg-[#131b24] border border-slate-200 dark:border-[#273545] rounded-2xl p-8 text-center text-sm text-slate-500 dark:text-slate-400">
+            <div className="khata-card bg-white dark:bg-[#131b24] border border-slate-200 dark:border-[#273545] rounded-2xl p-8 text-center text-sm text-slate-500 dark:text-slate-400">
               No inventory items match this filter.
             </div>
           ) : (
@@ -343,7 +343,7 @@ export const StockView: React.FC<StockViewProps> = ({
                     key={p.id}
                     type="button"
                     onClick={() => openModal(p)}
-                    className={`w-full text-left bg-white dark:bg-[#131b24] border border-slate-200 dark:border-[#273545] hover:border-slate-300 dark:hover:border-emerald-500/60 rounded-2xl flex items-center justify-between gap-3 transition-all active:scale-[0.99] ${
+                    className={`w-full text-left khata-card-interactive bg-white dark:bg-[#131b24] border border-slate-200 dark:border-[#273545] rounded-2xl flex items-center justify-between gap-3 transition-all active:scale-[0.99] ${
                       compact ? 'px-3 py-2.5' : 'p-4'
                     }`}
                   >
@@ -355,7 +355,7 @@ export const StockView: React.FC<StockViewProps> = ({
                       </div>
                       <div className="font-bold text-slate-900 dark:text-slate-100 truncate mt-0.5">{p.name}</div>
                       {activeBatchCount > 1 && (
-                        <div className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-400 mt-0.5">
+                        <div className="text-[10px] font-semibold khata-text-accent mt-0.5">
                           {activeBatchCount} FIFO cost batches
                         </div>
                       )}
@@ -388,7 +388,7 @@ export const StockView: React.FC<StockViewProps> = ({
           aria-modal="true"
         >
           <div
-            className="w-full sm:max-w-md bg-white dark:bg-[#131b24] dark:border dark:border-[#273545] rounded-t-3xl sm:rounded-2xl p-5 sm:p-6 shadow-2xl max-h-[92dvh] overflow-y-auto"
+            className="w-full sm:max-w-md khata-card bg-white dark:bg-[#131b24] border dark:border-[#273545] rounded-t-3xl sm:rounded-2xl p-5 sm:p-6 shadow-2xl max-h-[92dvh] overflow-y-auto"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="w-10 h-1.5 bg-slate-200 dark:bg-[#2c3b4e] rounded-full mx-auto mb-3 sm:hidden" />
@@ -417,7 +417,7 @@ export const StockView: React.FC<StockViewProps> = ({
                   value={formName}
                   onChange={(e) => setFormName(e.target.value)}
                   placeholder="e.g. Chini (Sugar), Cooking Oil 1L"
-                  className="w-full min-h-[44px] px-3.5 py-2 text-sm bg-white dark:bg-[#192330] text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-[#273545] rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                  className="w-full min-h-[44px] px-3.5 py-2 text-sm bg-white dark:bg-[#192330] text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-[#273545] rounded-xl khata-focus"
                 />
               </div>
 
@@ -425,13 +425,13 @@ export const StockView: React.FC<StockViewProps> = ({
                 <span className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
                   Pricing Unit
                 </span>
-                <div className="grid grid-cols-2 gap-1.5 p-1 bg-slate-100 dark:bg-[#192330] rounded-xl">
+                <div className="grid grid-cols-2 gap-1.5 p-1 khata-surface-muted bg-slate-100 dark:bg-[#192330] rounded-xl">
                   <button
                     type="button"
                     onClick={() => setFormType('loose')}
                     className={`min-h-[40px] rounded-lg text-xs font-semibold transition-all ${
                       formType === 'loose'
-                        ? 'bg-white dark:bg-[#243242] text-slate-900 dark:text-slate-100 shadow-xs'
+                        ? 'khata-tab-active shadow-xs'
                         : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                     }`}
                   >
@@ -442,7 +442,7 @@ export const StockView: React.FC<StockViewProps> = ({
                     onClick={() => setFormType('packed')}
                     className={`min-h-[40px] rounded-lg text-xs font-semibold transition-all ${
                       formType === 'packed'
-                        ? 'bg-white dark:bg-[#243242] text-slate-900 dark:text-slate-100 shadow-xs'
+                        ? 'khata-tab-active shadow-xs'
                         : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                     }`}
                   >
@@ -463,7 +463,7 @@ export const StockView: React.FC<StockViewProps> = ({
                     value={formPrice}
                     onChange={(e) => setFormPrice(e.target.value)}
                     placeholder="160"
-                    className="w-full min-h-[44px] px-3.5 py-2 text-sm tabular-nums bg-white dark:bg-[#192330] text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-[#273545] rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                    className="w-full min-h-[44px] px-3.5 py-2 text-sm tabular-nums bg-white dark:bg-[#192330] text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-[#273545] rounded-xl khata-focus"
                   />
                 </div>
                 <div>
@@ -479,7 +479,7 @@ export const StockView: React.FC<StockViewProps> = ({
                     value={formCostPrice}
                     onChange={(e) => setFormCostPrice(e.target.value)}
                     placeholder="140"
-                    className="w-full min-h-[44px] px-3.5 py-2 text-sm tabular-nums bg-white dark:bg-[#192330] text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-[#273545] rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                    className="w-full min-h-[44px] px-3.5 py-2 text-sm tabular-nums bg-white dark:bg-[#192330] text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-[#273545] rounded-xl khata-focus"
                   />
                 </div>
               </div>
@@ -512,7 +512,7 @@ export const StockView: React.FC<StockViewProps> = ({
                     disabled={receiveShipmentMode}
                     onChange={(e) => setFormStock(e.target.value)}
                     placeholder="25"
-                    className="w-full min-h-[44px] px-3.5 py-2 text-sm tabular-nums bg-white dark:bg-[#192330] text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-[#273545] rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-600 disabled:bg-slate-100 dark:disabled:bg-[#16202b] disabled:text-slate-500 dark:disabled:text-slate-500"
+                    className="w-full min-h-[44px] px-3.5 py-2 text-sm tabular-nums bg-white dark:bg-[#192330] text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-[#273545] rounded-xl khata-focus disabled:bg-slate-100 dark:disabled:bg-[#16202b] disabled:text-slate-500 dark:disabled:text-slate-500"
                   />
                 </div>
                 <div>
@@ -525,7 +525,7 @@ export const StockView: React.FC<StockViewProps> = ({
                     step="any"
                     value={formLowLimit}
                     onChange={(e) => setFormLowLimit(e.target.value)}
-                    className="w-full min-h-[44px] px-3.5 py-2 text-sm tabular-nums bg-white dark:bg-[#192330] text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-[#273545] rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                    className="w-full min-h-[44px] px-3.5 py-2 text-sm tabular-nums bg-white dark:bg-[#192330] text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-[#273545] rounded-xl khata-focus"
                   />
                 </div>
               </div>
@@ -536,7 +536,7 @@ export const StockView: React.FC<StockViewProps> = ({
                   <div className="p-3 bg-slate-50 dark:bg-[#192330] border border-slate-200 dark:border-[#273545] rounded-xl space-y-2">
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-xs font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
-                        <Layers className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
+                        <Layers className="w-3.5 h-3.5 khata-text-accent" />
                         <span>Active Cost Batches (FIFO)</span>
                       </span>
                       <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 tabular-nums">
@@ -581,7 +581,7 @@ export const StockView: React.FC<StockViewProps> = ({
                     onClick={() => setReceiveShipmentMode((prev) => !prev)}
                     className={`w-full min-h-[40px] px-3 py-2 rounded-xl border text-xs font-bold flex items-center justify-between transition-colors ${
                       receiveShipmentMode
-                        ? 'bg-emerald-50 dark:bg-emerald-500/15 border-emerald-300 dark:border-emerald-500/40 text-emerald-800 dark:text-emerald-300'
+                        ? 'khata-option-active'
                         : 'bg-white dark:bg-[#192330] border-slate-200 dark:border-[#273545] hover:bg-slate-50 dark:hover:bg-[#212e3d] text-slate-800 dark:text-slate-200'
                     }`}
                   >
@@ -594,12 +594,12 @@ export const StockView: React.FC<StockViewProps> = ({
                   </button>
 
                   {receiveShipmentMode && (
-                    <div className="p-3 bg-emerald-50/60 dark:bg-emerald-500/15 border border-emerald-200 dark:border-emerald-500/35 rounded-xl space-y-2.5">
+                    <div className="p-3 border khata-badge-accent rounded-xl space-y-2.5">
                       <div className="grid grid-cols-2 gap-2.5">
                         <div>
                           <label
                             htmlFor="ship-qty"
-                            className="block text-[11px] font-semibold text-emerald-900 dark:text-emerald-200 mb-1"
+                            className="block text-[11px] font-semibold khata-text-accent mb-1"
                           >
                             Added Qty ({formType === 'loose' ? 'KG' : 'Pcs'})
                           </label>
@@ -610,13 +610,13 @@ export const StockView: React.FC<StockViewProps> = ({
                             value={shipmentQtyInput}
                             onChange={(e) => setShipmentQtyInput(e.target.value)}
                             placeholder="10"
-                            className="w-full min-h-[40px] px-3 py-1.5 text-sm tabular-nums bg-white dark:bg-[#131b24] text-slate-900 dark:text-slate-100 border border-emerald-200 dark:border-emerald-500/40 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                            className="w-full min-h-[40px] px-3 py-1.5 text-sm tabular-nums bg-white dark:bg-[#131b24] text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-[#273545] rounded-lg khata-focus"
                           />
                         </div>
                         <div>
                           <label
                             htmlFor="ship-cost"
-                            className="block text-[11px] font-semibold text-emerald-900 dark:text-emerald-200 mb-1"
+                            className="block text-[11px] font-semibold khata-text-accent mb-1"
                           >
                             Batch Cost (Rs. / {unitLabel})
                           </label>
@@ -627,14 +627,14 @@ export const StockView: React.FC<StockViewProps> = ({
                             value={shipmentCostInput}
                             onChange={(e) => setShipmentCostInput(e.target.value)}
                             placeholder="150"
-                            className="w-full min-h-[40px] px-3 py-1.5 text-sm tabular-nums bg-white dark:bg-[#131b24] text-slate-900 dark:text-slate-100 border border-emerald-200 dark:border-emerald-500/40 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                            className="w-full min-h-[40px] px-3 py-1.5 text-sm tabular-nums bg-white dark:bg-[#131b24] text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-[#273545] rounded-lg khata-focus"
                           />
                         </div>
                       </div>
                       <div>
                         <label
                           htmlFor="ship-note"
-                          className="block text-[11px] font-semibold text-emerald-900 dark:text-emerald-200 mb-1"
+                          className="block text-[11px] font-semibold khata-text-accent mb-1"
                         >
                           Batch Note (Optional)
                         </label>
@@ -644,10 +644,10 @@ export const StockView: React.FC<StockViewProps> = ({
                           value={shipmentNoteInput}
                           onChange={(e) => setShipmentNoteInput(e.target.value)}
                           placeholder="e.g. Wholesale Mandi Purchase"
-                          className="w-full min-h-[38px] px-3 py-1.5 text-xs bg-white dark:bg-[#131b24] text-slate-900 dark:text-slate-100 border border-emerald-200 dark:border-emerald-500/40 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                          className="w-full min-h-[38px] px-3 py-1.5 text-xs bg-white dark:bg-[#131b24] text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-[#273545] rounded-lg khata-focus"
                         />
                       </div>
-                      <div className="text-[11px] font-semibold text-emerald-900 dark:text-emerald-200 tabular-nums">
+                      <div className="text-[11px] font-semibold khata-text-accent tabular-nums">
                         New Total Stock:{' '}
                         {formType === 'loose'
                           ? formatWeight(editingProduct.stock + (Number(shipmentQtyInput) || 0))
@@ -660,7 +660,7 @@ export const StockView: React.FC<StockViewProps> = ({
 
               <button
                 type="submit"
-                className="w-full min-h-[48px] bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm rounded-xl transition-colors"
+                className="w-full min-h-[48px] khata-btn-primary text-white font-bold text-sm rounded-xl transition-colors"
               >
                 {editingProduct === 'new'
                   ? 'Save New Item'

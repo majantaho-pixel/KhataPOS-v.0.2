@@ -167,9 +167,9 @@ export const AccountAuthModal: React.FC<AccountAuthModalProps> = ({
         role="dialog"
         aria-modal="true"
       >
-        <div className="w-full max-w-md bg-white dark:bg-[#131b24] dark:border dark:border-[#273545] rounded-2xl p-6 shadow-2xl space-y-4">
+        <div className="w-full max-w-md khata-card bg-white dark:bg-[#131b24] border dark:border-[#273545] rounded-2xl p-6 shadow-2xl space-y-4">
           <div className="flex items-center gap-3">
-            <div className="w-11 h-11 rounded-2xl bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 flex items-center justify-center shrink-0">
+            <div className="w-11 h-11 rounded-2xl khata-badge-accent border flex items-center justify-center shrink-0">
               <ShieldCheck className="w-6 h-6" />
             </div>
             <div>
@@ -192,13 +192,13 @@ export const AccountAuthModal: React.FC<AccountAuthModalProps> = ({
               onClick={handleCopyRecoveryKey}
               className="flex-1 min-h-[44px] px-4 py-2 rounded-xl border border-slate-200 dark:border-[#273545] hover:bg-slate-50 dark:hover:bg-[#192330] text-xs font-semibold text-slate-800 dark:text-slate-100 flex items-center justify-center gap-1.5"
             >
-              {copiedKey ? <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400" /> : <Copy className="w-4 h-4" />}
+              {copiedKey ? <Check className="w-4 h-4 khata-text-accent" /> : <Copy className="w-4 h-4" />}
               <span>{copiedKey ? 'Copied' : 'Copy Recovery Key'}</span>
             </button>
             <button
               type="button"
               onClick={onClose}
-              className="flex-1 min-h-[44px] px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold"
+              className="flex-1 min-h-[44px] px-4 py-2 rounded-xl khata-btn-primary text-white text-xs font-bold"
             >
               I Saved It
             </button>
@@ -216,7 +216,7 @@ export const AccountAuthModal: React.FC<AccountAuthModalProps> = ({
       aria-modal="true"
     >
       <div
-        className="w-full max-w-md bg-white dark:bg-[#131b24] dark:border dark:border-[#273545] rounded-2xl p-6 shadow-2xl space-y-4"
+        className="w-full max-w-md khata-card bg-white dark:bg-[#131b24] border dark:border-[#273545] rounded-2xl p-6 shadow-2xl space-y-4"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-3">
@@ -242,7 +242,7 @@ export const AccountAuthModal: React.FC<AccountAuthModalProps> = ({
           </button>
         </div>
 
-        <div className="grid grid-cols-3 gap-1 p-1 bg-slate-100 dark:bg-[#192330] rounded-xl text-xs font-semibold">
+        <div className="grid grid-cols-3 gap-1 p-1 khata-surface-muted bg-slate-100 dark:bg-[#192330] rounded-xl text-xs font-semibold">
           {(
             [
               { id: 'register', label: 'New Account' },
@@ -255,7 +255,7 @@ export const AccountAuthModal: React.FC<AccountAuthModalProps> = ({
               type="button"
               onClick={() => switchMode(tab.id)}
               className={`min-h-[34px] rounded-lg transition-colors ${
-                mode === tab.id ? 'bg-white dark:bg-[#233041] text-slate-900 dark:text-slate-100 shadow-xs' : 'text-slate-600 dark:text-slate-400'
+                mode === tab.id ? 'khata-tab-active shadow-xs' : 'text-slate-600 dark:text-slate-400'
               }`}
             >
               {tab.label}
@@ -283,7 +283,7 @@ export const AccountAuthModal: React.FC<AccountAuthModalProps> = ({
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
                   placeholder="03001234567 or +923001234567"
-                  className="w-full min-h-[44px] pl-10 pr-3.5 py-2 text-sm bg-white dark:bg-[#192330] text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-[#273545] rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                  className="w-full min-h-[44px] pl-10 pr-3.5 py-2 text-sm bg-white dark:bg-[#192330] text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-[#273545] rounded-xl khata-focus"
                 />
               </div>
             </div>
@@ -299,7 +299,7 @@ export const AccountAuthModal: React.FC<AccountAuthModalProps> = ({
                   value={recoveryKeyInput}
                   onChange={(e) => setRecoveryKeyInput(e.target.value.toUpperCase())}
                   placeholder="KP-XXXX-XXXX-XXXX"
-                  className="w-full min-h-[44px] pl-10 pr-3.5 py-2 text-sm font-mono bg-white dark:bg-[#192330] text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-[#273545] rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                  className="w-full min-h-[44px] pl-10 pr-3.5 py-2 text-sm font-mono bg-white dark:bg-[#192330] text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-[#273545] rounded-xl khata-focus"
                 />
               </div>
             </div>
@@ -312,13 +312,13 @@ export const AccountAuthModal: React.FC<AccountAuthModalProps> = ({
                 value={deviceName}
                 onChange={(e) => setDeviceName(e.target.value)}
                 placeholder="Shop Counter Phone"
-                className="w-full min-h-[42px] px-3.5 py-2 text-sm bg-white dark:bg-[#192330] text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-[#273545] rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                className="w-full min-h-[42px] px-3.5 py-2 text-sm bg-white dark:bg-[#192330] text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-[#273545] rounded-xl khata-focus"
               />
             </div>
             <button
               type="submit"
               disabled={busy}
-              className="w-full min-h-[46px] bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-sm font-bold rounded-xl flex items-center justify-center gap-2"
+              className="w-full min-h-[46px] khata-btn-primary disabled:opacity-60 text-white text-sm font-bold rounded-xl flex items-center justify-center gap-2"
             >
               {busy ? <RefreshCw className="w-4 h-4 animate-spin" /> : <KeyRound className="w-4 h-4" />}
               <span>{busy ? 'Recovering Store...' : 'Recover & Restore Store'}</span>
@@ -361,7 +361,7 @@ export const AccountAuthModal: React.FC<AccountAuthModalProps> = ({
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
                   placeholder="03001234567 or +923001234567"
-                  className="w-full min-h-[44px] pl-10 pr-3.5 py-2 text-sm bg-white dark:bg-[#192330] text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-[#273545] rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-600 disabled:bg-slate-50 dark:disabled:bg-[#151e29] disabled:text-slate-400 dark:disabled:text-slate-500"
+                  className="w-full min-h-[44px] pl-10 pr-3.5 py-2 text-sm bg-white dark:bg-[#192330] text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-[#273545] rounded-xl khata-focus disabled:bg-slate-50 dark:disabled:bg-[#151e29] disabled:text-slate-400 dark:disabled:text-slate-500"
                 />
               </div>
             </div>
@@ -376,7 +376,7 @@ export const AccountAuthModal: React.FC<AccountAuthModalProps> = ({
                   value={ownerName}
                   onChange={(e) => setOwnerName(e.target.value)}
                   placeholder="e.g. Haji Tariq"
-                  className="w-full min-h-[42px] px-3.5 py-2 text-sm bg-white dark:bg-[#192330] text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-[#273545] rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-600 disabled:bg-slate-50 dark:disabled:bg-[#151e29] disabled:text-slate-400 dark:disabled:text-slate-500"
+                  className="w-full min-h-[42px] px-3.5 py-2 text-sm bg-white dark:bg-[#192330] text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-[#273545] rounded-xl khata-focus disabled:bg-slate-50 dark:disabled:bg-[#151e29] disabled:text-slate-400 dark:disabled:text-slate-500"
                 />
               </div>
             )}
@@ -390,13 +390,13 @@ export const AccountAuthModal: React.FC<AccountAuthModalProps> = ({
                 value={deviceName}
                 onChange={(e) => setDeviceName(e.target.value)}
                 placeholder="Shop Counter Phone"
-                className="w-full min-h-[42px] px-3.5 py-2 text-sm bg-white dark:bg-[#192330] text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-[#273545] rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-600 disabled:bg-slate-50 dark:disabled:bg-[#151e29] disabled:text-slate-400 dark:disabled:text-slate-500"
+                className="w-full min-h-[42px] px-3.5 py-2 text-sm bg-white dark:bg-[#192330] text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-[#273545] rounded-xl khata-focus disabled:bg-slate-50 dark:disabled:bg-[#151e29] disabled:text-slate-400 dark:disabled:text-slate-500"
               />
             </div>
             <button
               type="submit"
               disabled={busy || smsConfigured !== true}
-              className="w-full min-h-[46px] bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-sm font-bold rounded-xl flex items-center justify-center gap-2"
+              className="w-full min-h-[46px] khata-btn-primary disabled:opacity-50 text-white text-sm font-bold rounded-xl flex items-center justify-center gap-2"
             >
               <span>
                 {smsConfigured === null
@@ -412,7 +412,7 @@ export const AccountAuthModal: React.FC<AccountAuthModalProps> = ({
           </form>
         ) : (
           <form onSubmit={(e) => void handleVerifyOtp(e)} className="space-y-3">
-            <div className="p-3 rounded-xl bg-slate-50 dark:bg-[#192330] border border-slate-200 dark:border-[#273545] text-xs text-slate-600 dark:text-slate-300">
+            <div className="p-3 rounded-xl khata-surface-muted bg-slate-50 dark:bg-[#192330] border border-slate-200 dark:border-[#273545] text-xs text-slate-600 dark:text-slate-300">
               Enter the 6-digit OTP sent to <strong className="text-slate-900 dark:text-slate-100">{phone}</strong>.
             </div>
             <div>
@@ -427,7 +427,7 @@ export const AccountAuthModal: React.FC<AccountAuthModalProps> = ({
                 value={otpInput}
                 onChange={(e) => setOtpInput(e.target.value.replace(/\D/g, '').slice(0, 6))}
                 placeholder="123456"
-                className="w-full min-h-[46px] px-4 py-2 text-center font-mono text-lg font-extrabold tracking-[0.35em] bg-white dark:bg-[#192330] text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-[#273545] rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                className="w-full min-h-[46px] px-4 py-2 text-center font-mono text-lg font-extrabold tracking-[0.35em] bg-white dark:bg-[#192330] text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-[#273545] rounded-xl khata-focus"
               />
             </div>
             <div className="flex gap-2">
@@ -446,7 +446,7 @@ export const AccountAuthModal: React.FC<AccountAuthModalProps> = ({
               <button
                 type="submit"
                 disabled={busy || otpInput.length !== 6}
-                className="flex-1 min-h-[44px] px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-sm font-bold flex items-center justify-center gap-2"
+                className="flex-1 min-h-[44px] px-4 py-2 rounded-xl khata-btn-primary disabled:opacity-60 text-white text-sm font-bold flex items-center justify-center gap-2"
               >
                 {busy && <RefreshCw className="w-4 h-4 animate-spin" />}
                 <span>

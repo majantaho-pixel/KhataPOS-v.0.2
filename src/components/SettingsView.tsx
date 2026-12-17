@@ -29,8 +29,11 @@ import {
   Moon,
   Smartphone,
   Volume2,
+  Palette,
+  Check,
 } from 'lucide-react';
 import {
+  AppColorTheme,
   AppDensity,
   AppLanguage,
   AppTheme,
@@ -42,6 +45,7 @@ import {
   SettingsSubScreen,
   SharingPreference,
 } from '../types';
+import { COLOR_THEME_PRESETS } from '../utils/themeManager';
 import { formatDate } from '../data/defaultData';
 import { DEFAULT_SHARE_TEMPLATE } from '../utils/ledgerAccounting';
 import {
@@ -90,6 +94,7 @@ interface SettingsViewProps {
   onSubScreenChange: (screen: SettingsSubScreen) => void;
   shopName: string;
   themePreference: AppTheme;
+  colorThemePreference?: AppColorTheme;
   sharingPreference: SharingPreference;
   customShareTemplate: string;
   language: AppLanguage;
@@ -114,6 +119,7 @@ interface SettingsViewProps {
   storeId?: string;
   onUpdateShopName: (name: string) => void;
   onUpdateTheme: (theme: AppTheme) => void;
+  onUpdateColorTheme?: (colorTheme: AppColorTheme) => void;
   onUpdateSharingPreference: (pref: SharingPreference) => void;
   onUpdateCustomShareTemplate: (template: string) => void;
   onUpdateLanguage: (lang: AppLanguage) => void;
@@ -143,6 +149,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onSubScreenChange,
   shopName,
   themePreference,
+  colorThemePreference = 'default',
   sharingPreference,
   customShareTemplate,
   language,
@@ -164,6 +171,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   storeId,
   onUpdateShopName,
   onUpdateTheme,
+  onUpdateColorTheme,
   onUpdateSharingPreference,
   onUpdateCustomShareTemplate,
   onUpdateLanguage,
@@ -467,7 +475,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       title: 'Profit & Loss Analysis',
       subtitle: 'Analyze business performance and profitability.',
       icon: <TrendingUp className="w-5 h-5" />,
-      iconTone: 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-400',
+      iconTone: 'khata-badge-accent',
     },
     {
       id: 'history',
@@ -502,7 +510,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       title: 'App Preferences',
       subtitle: 'Language, appearance, and general application preferences.',
       icon: <SlidersHorizontal className="w-5 h-5" />,
-      iconTone: 'bg-slate-100 dark:bg-[#192330] text-slate-700 dark:text-slate-300',
+      iconTone: 'khata-surface-muted text-slate-700 dark:text-slate-300',
     },
   ];
 
@@ -528,7 +536,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         </div>
 
         {!securityConfigured && (
-          <div className="p-3.5 bg-amber-50 dark:bg-amber-500/15 border border-amber-200 dark:border-amber-500/35 rounded-2xl flex flex-wrap items-center justify-between gap-3">
+          <div className="p-3.5 bg-amber-50 dark:bg-amber-500/15 border border-amber-200 dark:border-amber-500/35 rounded-2xl flex flex-wrap items-center justify-between gap-3 shadow-xs">
             <div className="flex items-start gap-2.5 min-w-0">
               <ShieldCheck className="w-4 h-4 text-amber-700 dark:text-amber-300 shrink-0 mt-0.5" />
               <div className="text-xs text-amber-900 dark:text-amber-200">
@@ -552,7 +560,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 key={item.id}
                 type="button"
                 onClick={() => onSubScreenChange(item.id)}
-                className={`w-full text-left bg-white dark:bg-[#131b24] border border-slate-200 dark:border-[#273545] hover:border-emerald-300 dark:hover:border-emerald-500/60 rounded-2xl flex items-center justify-between gap-3 transition-all active:scale-[0.99] ${
+                className={`w-full text-left khata-card-interactive dark:bg-[#131b24] border border-slate-200 dark:border-[#273545] rounded-2xl flex items-center justify-between gap-3 active:scale-[0.99] ${
                   isCompact ? 'px-3.5 py-2.5' : 'p-4'
                 }`}
               >
@@ -580,12 +588,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <button
               type="button"
               onClick={() => setUpdateModalOpen(true)}
-              className={`w-full text-left bg-white dark:bg-[#131b24] border border-slate-200 dark:border-[#273545] hover:border-emerald-300 dark:hover:border-emerald-500/60 rounded-2xl flex items-center justify-between gap-3 transition-all active:scale-[0.99] ${
+              className={`w-full text-left khata-card-interactive dark:bg-[#131b24] border border-slate-200 dark:border-[#273545] rounded-2xl flex items-center justify-between gap-3 active:scale-[0.99] ${
                 isCompact ? 'px-3.5 py-2.5' : 'p-4'
               }`}
             >
               <div className={`flex items-center min-w-0 ${isCompact ? 'gap-3' : 'gap-3.5'}`}>
-                <div className={`${isCompact ? 'w-9 h-9' : 'w-11 h-11'} rounded-xl flex items-center justify-center shrink-0 bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-400`}>
+                <div className={`${isCompact ? 'w-9 h-9' : 'w-11 h-11'} rounded-xl flex items-center justify-center shrink-0 khata-badge-accent`}>
                   <ArrowDownToLine className="w-5 h-5" />
                 </div>
                 <div className="min-w-0">
@@ -619,7 +627,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           type="button"
           onClick={() => onSubScreenChange('menu')}
           aria-label="Back to Settings"
-          className="min-h-[42px] min-w-[42px] rounded-xl bg-white dark:bg-[#131b24] border border-slate-200 dark:border-[#273545] hover:bg-slate-50 dark:hover:bg-[#192330] flex items-center justify-center text-slate-700 dark:text-slate-200 transition-colors"
+          className="min-h-[42px] min-w-[42px] rounded-xl khata-card dark:bg-[#131b24] border border-slate-200 dark:border-[#273545] hover:opacity-90 flex items-center justify-center text-slate-700 dark:text-slate-200 transition-colors"
         >
           <ArrowLeft className="w-4 h-4" />
         </button>
@@ -692,7 +700,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   disabled={selectingFolder || creatingBackup}
                   className="min-h-[40px] px-3.5 py-2 bg-white dark:bg-[#192330] border border-slate-200 dark:border-[#273545] hover:bg-slate-50 dark:hover:bg-[#212e3d] disabled:opacity-60 text-slate-800 dark:text-slate-200 text-xs font-semibold rounded-xl flex items-center gap-1.5 transition-colors whitespace-nowrap"
                 >
-                  <FolderOpen className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
+                  <FolderOpen className="w-4 h-4 khata-text-accent" />
                   <span>
                     {selectingFolder
                       ? 'Opening...'
@@ -780,7 +788,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 type="button"
                 onClick={() => void handleTriggerFolderBackupNow()}
                 disabled={creatingBackup || restoringBackup}
-                className="min-h-[44px] px-4 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-sm font-bold rounded-xl flex items-center justify-center gap-2 transition-colors"
+                className="min-h-[44px] px-4 py-2 khata-btn-primary disabled:opacity-60 text-white text-sm font-bold rounded-xl flex items-center justify-center gap-2 transition-all"
               >
                 <HardDriveDownload
                   className={`w-4 h-4 ${creatingBackup ? 'animate-pulse' : ''}`}
@@ -792,7 +800,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 type="button"
                 onClick={() => restoreFileRef.current?.click()}
                 disabled={restoringBackup}
-                className="min-h-[44px] px-4 py-2 bg-white dark:bg-[#192330] border border-slate-200 dark:border-[#273545] hover:bg-slate-50 dark:hover:bg-[#212e3d] disabled:opacity-60 text-slate-800 dark:text-slate-200 text-sm font-semibold rounded-xl flex items-center justify-center gap-2 transition-colors"
+                className="min-h-[44px] px-4 py-2 khata-surface-muted border border-slate-200 dark:border-[#273545] hover:opacity-90 disabled:opacity-60 text-slate-800 dark:text-slate-200 text-sm font-semibold rounded-xl flex items-center justify-center gap-2 transition-colors"
               >
                 <Upload className="w-4 h-4" />
                 <span>Import Backup File...</span>
@@ -802,7 +810,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 type="button"
                 onClick={onSyncNow}
                 disabled={isSyncing}
-                className="min-h-[44px] px-4 py-2 bg-white dark:bg-[#192330] border border-slate-200 dark:border-[#273545] hover:bg-slate-50 dark:hover:bg-[#212e3d] disabled:opacity-60 text-slate-800 dark:text-slate-200 text-sm font-semibold rounded-xl flex items-center justify-center gap-2 transition-colors"
+                className="min-h-[44px] px-4 py-2 khata-surface-muted border border-slate-200 dark:border-[#273545] hover:opacity-90 disabled:opacity-60 text-slate-800 dark:text-slate-200 text-sm font-semibold rounded-xl flex items-center justify-center gap-2 transition-colors"
               >
                 <RefreshCw className={`w-4 h-4 ${isSyncing ? 'animate-spin' : ''}`} />
                 <span>{isSyncing ? 'Saving...' : 'Save Local DB'}</span>
@@ -839,7 +847,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       type="button"
                       onClick={() => void handleInspectFolderBackup(folderBackups[0])}
                       disabled={Boolean(readingBackupId) || restoringBackup}
-                      className="min-h-[38px] px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-bold rounded-xl flex items-center gap-1.5 transition-colors"
+                      className="min-h-[38px] px-3.5 py-1.5 khata-btn-primary disabled:opacity-60 text-white text-xs font-bold rounded-xl flex items-center gap-1.5 transition-all"
                     >
                       <RotateCcw className="w-3.5 h-3.5" />
                       <span>Restore Latest Backup</span>
@@ -873,7 +881,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     type="button"
                     onClick={() => void handleSelectBackupFolder()}
                     disabled={selectingFolder}
-                    className="min-h-[40px] px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl inline-flex items-center gap-1.5"
+                    className="min-h-[40px] px-4 py-2 khata-btn-primary text-white text-xs font-bold rounded-xl inline-flex items-center gap-1.5"
                   >
                     <FolderOpen className="w-4 h-4" />
                     <span>{folderStatus.configured ? 'Re-select Backup Folder' : 'Select Backup Folder'}</span>
@@ -910,7 +918,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                                 {item.fileName}
                               </span>
                               {idx === 0 && (
-                                <span className="text-[10px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded bg-emerald-100 dark:bg-emerald-500/20 text-emerald-800 dark:text-emerald-300">
+                                <span className="text-[10px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded border khata-badge-accent">
                                   Latest
                                 </span>
                               )}
@@ -931,7 +939,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                           type="button"
                           onClick={() => void handleInspectFolderBackup(item)}
                           disabled={Boolean(readingBackupId) || restoringBackup}
-                          className="min-h-[38px] px-3.5 py-1.5 bg-white dark:bg-[#192330] border border-slate-200 dark:border-[#273545] hover:border-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-500/15 disabled:opacity-60 text-slate-800 dark:text-slate-200 text-xs font-semibold rounded-xl flex items-center gap-1.5 transition-colors whitespace-nowrap"
+                          className="min-h-[38px] px-3.5 py-1.5 khata-card-interactive bg-white dark:bg-[#192330] border border-slate-200 dark:border-[#273545] disabled:opacity-60 text-slate-800 dark:text-slate-200 text-xs font-semibold rounded-xl flex items-center gap-1.5 transition-colors whitespace-nowrap"
                         >
                           <RotateCcw className={`w-3.5 h-3.5 ${isReadingThis ? 'animate-spin' : ''}`} />
                           <span>{isReadingThis ? 'Verifying...' : 'Restore'}</span>
@@ -1048,7 +1056,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 rows={5}
                 value={templateInput}
                 onChange={(e) => setTemplateInput(e.target.value)}
-                className="w-full p-3 text-xs bg-white dark:bg-[#192330] text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-[#273545] rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-600 leading-relaxed"
+                className="w-full p-3 text-xs bg-white dark:bg-[#192330] text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-[#273545] rounded-xl khata-focus leading-relaxed"
               />
               <p className="text-[11px] text-slate-500 dark:text-slate-400">
                 Placeholders: <code>{'{customerName}'}</code>, <code>{'{businessName}'}</code>,{' '}
@@ -1058,7 +1066,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 <button
                   type="button"
                   onClick={() => onUpdateCustomShareTemplate(templateInput.trim())}
-                  className="min-h-[40px] px-4 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-xl transition-colors"
+                  className="min-h-[40px] px-4 py-1.5 khata-btn-primary text-white text-xs font-semibold rounded-xl transition-all"
                 >
                   Save Message Template
                 </button>
@@ -1075,8 +1083,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </div>
             </div>
 
-            <div className="p-3.5 bg-slate-50 dark:bg-[#192330] border border-slate-200 dark:border-[#273545] rounded-xl flex items-start gap-3">
-              <Link2 className="w-4 h-4 text-emerald-700 dark:text-emerald-400 shrink-0 mt-0.5" />
+            <div className="p-3.5 khata-surface-muted border border-slate-200 dark:border-[#273545] rounded-xl flex items-start gap-3">
+              <Link2 className="w-4 h-4 khata-text-accent shrink-0 mt-0.5" />
               <div className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
                 <strong className="text-slate-900 dark:text-slate-100">Customer Ledger Link Sharing:</strong> Every customer gets a private read-only web link showing their top Customer View summary and complete ledger. Manage or revoke individual customer links anytime from Khata &rarr; Customer Settings.
               </div>
@@ -1098,7 +1106,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       {subScreen === 'preferences' && (
         <div className={isCompact ? 'space-y-3.5' : 'space-y-5'}>
           {/* Business Identity & Theme Options */}
-          <div className={`bg-white dark:bg-[#131b24] border border-slate-200 dark:border-[#273545] rounded-2xl ${isCompact ? 'p-3.5 space-y-3' : 'p-4 sm:p-5 space-y-4'}`}>
+          <div className={`khata-card dark:bg-[#131b24] border border-slate-200 dark:border-[#273545] rounded-2xl ${isCompact ? 'p-3.5 space-y-3' : 'p-4 sm:p-5 space-y-4'}`}>
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="flex items-start gap-3">
                 <img
@@ -1119,9 +1127,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 <button
                   type="button"
                   onClick={onReplaySplash}
-                  className="min-h-[36px] px-3 py-1.5 rounded-xl border border-slate-200 dark:border-[#273545] bg-white dark:bg-[#192330] hover:bg-slate-50 dark:hover:bg-[#212e3d] text-slate-700 dark:text-slate-200 text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap"
+                  className="min-h-[36px] px-3 py-1.5 rounded-xl border border-slate-200 dark:border-[#273545] khata-surface-muted text-slate-700 dark:text-slate-200 text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap"
                 >
-                  <Sparkles className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
+                  <Sparkles className="w-3.5 h-3.5 khata-text-accent" />
                   <span>Preview Launch Logo</span>
                 </button>
               </div>
@@ -1142,13 +1150,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   onChange={(e) => setShopInput(e.target.value)}
                   placeholder="Optional: e.g. Al-Madina Kirana, Bismillah Store..."
                   aria-label="Shop name optional"
-                  className="w-full min-h-[44px] pl-10 pr-4 py-2 text-sm bg-white dark:bg-[#192330] text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-[#273545] rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                  className="w-full min-h-[44px] pl-10 pr-4 py-2 text-sm bg-white dark:bg-[#192330] text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-[#273545] rounded-xl khata-focus"
                 />
               </div>
               <div className="flex gap-2 shrink-0">
                 <button
                   type="submit"
-                  className="min-h-[44px] px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold rounded-xl transition-colors whitespace-nowrap"
+                  className="min-h-[44px] px-4 py-2 khata-btn-primary text-white text-sm font-semibold rounded-xl transition-all whitespace-nowrap"
                 >
                   Save Shop Name
                 </button>
@@ -1167,7 +1175,94 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </div>
             </form>
 
-            {/* Three Theme Options (replaces Install App button cleanly) */}
+            {/* Color Theme Palette Selector (6 New Layered Gradient Themes + Default Emerald) */}
+            <div className="pt-3 border-t border-slate-100 dark:border-[#1e2936]">
+              <div className="flex items-center justify-between gap-2 mb-2">
+                <div className="flex items-center gap-1.5">
+                  <Palette className="w-3.5 h-3.5 khata-text-accent" />
+                  <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                    Color Theme Palette
+                  </span>
+                </div>
+                <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                  Applies immediately across all screens
+                </span>
+              </div>
+
+              <div
+                className="grid grid-cols-2 sm:grid-cols-4 gap-2.5"
+                role="group"
+                aria-label="Color Theme Palette"
+              >
+                {COLOR_THEME_PRESETS.map((preset) => {
+                  const selected = colorThemePreference === preset.id;
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      aria-pressed={selected}
+                      onClick={() => onUpdateColorTheme?.(preset.id)}
+                      className={`group text-left rounded-2xl border p-2 transition-all active:scale-[0.98] ${
+                        selected
+                          ? 'khata-option-active border-2'
+                          : 'border-slate-200 dark:border-[#273545] bg-white dark:bg-[#192330] hover:border-slate-300 dark:hover:border-[#36495f]'
+                      }`}
+                    >
+                      {/* Miniature layered preview card */}
+                      <div
+                        className="relative h-14 rounded-xl overflow-hidden border border-black/10 dark:border-white/10 p-1.5 flex flex-col justify-between mb-2"
+                        style={{ background: preset.surfacePreviewBg }}
+                      >
+                        <div
+                          className="h-2.5 w-full rounded-full shadow-2xs"
+                          style={{ background: preset.gradientCss }}
+                        />
+                        <div className="flex items-center justify-between gap-1.5">
+                          <div
+                            className="h-5 flex-1 rounded-lg border border-black/5 px-1.5 flex items-center gap-1"
+                            style={{ backgroundColor: preset.cardPreviewBg }}
+                          >
+                            <span
+                              className="w-2 h-2 rounded-full shrink-0"
+                              style={{ background: preset.gradientCss }}
+                            />
+                            <span
+                              className="h-1.5 w-8 rounded-full opacity-55"
+                              style={{
+                                backgroundColor: preset.inherentlyDark ? '#cbd5e1' : '#475569',
+                              }}
+                            />
+                          </div>
+                          <span
+                            className="h-5 w-6 rounded-lg shadow-2xs shrink-0"
+                            style={{ background: preset.gradientCss }}
+                          />
+                        </div>
+                        {selected && (
+                          <span
+                            className="absolute top-1 right-1 w-4 h-4 rounded-full bg-white text-slate-900 shadow-xs flex items-center justify-center"
+                            aria-hidden="true"
+                          >
+                            <Check className="w-2.5 h-2.5 stroke-[3]" />
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="px-0.5">
+                        <div className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
+                          {preset.name}
+                        </div>
+                        <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                          {preset.tagline}
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Three Brightness Theme Options (replaces Install App button cleanly) */}
             <div className="pt-3 border-t border-slate-100 dark:border-[#1e2936]">
               <span className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
                 App Theme
@@ -1201,7 +1296,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       onClick={() => onUpdateTheme(opt.id)}
                       className={`min-h-[42px] px-2.5 py-2 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition-all ${
                         selected
-                          ? 'border-emerald-600 dark:border-emerald-500 bg-emerald-50 dark:bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 ring-1 ring-emerald-600/30 dark:ring-emerald-500/40'
+                          ? 'khata-option-active'
                           : 'border-slate-200 dark:border-[#273545] bg-white dark:bg-[#192330] text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-[#212e3d]'
                       }`}
                     >
@@ -1212,17 +1307,19 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 })}
               </div>
               <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1.5">
-                {themePreference === 'system'
-                  ? 'Automatically matches your Android system Light or Dark appearance.'
-                  : themePreference === 'dark'
-                    ? 'Dark Theme active across all screens and dialogs.'
-                    : 'Light Theme active.'}
+                {colorThemePreference === 'midnight'
+                  ? 'Midnight dark navy palette is active across all screens.'
+                  : themePreference === 'system'
+                    ? 'Automatically matches your Android system Light or Dark appearance.'
+                    : themePreference === 'dark'
+                      ? 'Dark Theme active across all screens and dialogs.'
+                      : 'Light Theme active.'}
               </p>
             </div>
           </div>
 
           {/* Language & Appearance Preferences */}
-          <div className={`bg-white dark:bg-[#131b24] border border-slate-200 dark:border-[#273545] rounded-2xl ${isCompact ? 'p-3.5 space-y-3' : 'p-4 sm:p-5 space-y-4'}`}>
+          <div className={`khata-card dark:bg-[#131b24] border border-slate-200 dark:border-[#273545] rounded-2xl ${isCompact ? 'p-3.5 space-y-3' : 'p-4 sm:p-5 space-y-4'}`}>
             <div>
               <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">Language &amp; Appearance</h3>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
@@ -1242,7 +1339,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     onClick={() => onUpdateLanguage('en')}
                     className={`min-h-[42px] px-3 py-2 rounded-xl border text-xs font-semibold transition-all ${
                       language === 'en'
-                        ? 'border-emerald-600 dark:border-emerald-500 bg-emerald-50 dark:bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 ring-1 ring-emerald-600/30 dark:ring-emerald-500/40'
+                        ? 'khata-option-active'
                         : 'border-slate-200 dark:border-[#273545] bg-white dark:bg-[#192330] text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-[#212e3d]'
                     }`}
                   >
@@ -1254,7 +1351,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     onClick={() => onUpdateLanguage('ur')}
                     className={`min-h-[42px] px-3 py-2 rounded-xl border text-xs font-semibold transition-all ${
                       language === 'ur'
-                        ? 'border-emerald-600 dark:border-emerald-500 bg-emerald-50 dark:bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 ring-1 ring-emerald-600/30 dark:ring-emerald-500/40'
+                        ? 'khata-option-active'
                         : 'border-slate-200 dark:border-[#273545] bg-white dark:bg-[#192330] text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-[#212e3d]'
                     }`}
                   >
@@ -1274,7 +1371,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     onClick={() => onUpdateAppearanceDensity('comfortable')}
                     className={`min-h-[42px] px-3 py-2 rounded-xl border text-xs font-semibold transition-all ${
                       appearanceDensity === 'comfortable'
-                        ? 'border-emerald-600 dark:border-emerald-500 bg-emerald-50 dark:bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 ring-1 ring-emerald-600/30 dark:ring-emerald-500/40'
+                        ? 'khata-option-active'
                         : 'border-slate-200 dark:border-[#273545] bg-white dark:bg-[#192330] text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-[#212e3d]'
                     }`}
                   >
@@ -1286,7 +1383,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     onClick={() => onUpdateAppearanceDensity('compact')}
                     className={`min-h-[42px] px-3 py-2 rounded-xl border text-xs font-semibold transition-all ${
                       appearanceDensity === 'compact'
-                        ? 'border-emerald-600 dark:border-emerald-500 bg-emerald-50 dark:bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 ring-1 ring-emerald-600/30 dark:ring-emerald-500/40'
+                        ? 'khata-option-active'
                         : 'border-slate-200 dark:border-[#273545] bg-white dark:bg-[#192330] text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-[#212e3d]'
                     }`}
                   >
@@ -1303,7 +1400,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               {/* Popup Calculator Toggle */}
               <div className="pt-3 border-t border-slate-100 dark:border-[#1e2936] flex items-center justify-between gap-3">
                 <div className="flex items-start gap-3">
-                  <div className="w-9 h-9 rounded-xl bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 flex items-center justify-center shrink-0 mt-0.5">
+                  <div className="w-9 h-9 rounded-xl khata-badge-accent flex items-center justify-center shrink-0 mt-0.5">
                     <Calculator className="w-4 h-4" />
                   </div>
                   <div>
@@ -1319,8 +1416,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   aria-checked={showPopupCalculator}
                   aria-label="Popup Calculator"
                   onClick={() => onUpdateShowPopupCalculator(!showPopupCalculator)}
-                  className={`relative inline-flex h-7 w-12 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 focus:outline-none focus:ring-2 focus:ring-emerald-600 ${
-                    showPopupCalculator ? 'bg-emerald-600' : 'bg-slate-300 dark:bg-[#2c3b4e]'
+                  className={`relative inline-flex h-7 w-12 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 khata-focus ${
+                    showPopupCalculator ? 'khata-switch-on' : 'bg-slate-300 dark:bg-[#2c3b4e]'
                   }`}
                 >
                   <span
@@ -1334,7 +1431,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               {/* Click Sound Toggle */}
               <div className="pt-3 border-t border-slate-100 dark:border-[#1e2936] flex items-center justify-between gap-3">
                 <div className="flex items-start gap-3">
-                  <div className="w-9 h-9 rounded-xl bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 flex items-center justify-center shrink-0 mt-0.5">
+                  <div className="w-9 h-9 rounded-xl khata-badge-accent flex items-center justify-center shrink-0 mt-0.5">
                     <Volume2 className="w-4 h-4" />
                   </div>
                   <div>
@@ -1351,8 +1448,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   aria-label="Click Sound"
                   data-skip-global-click-sound="true"
                   onClick={() => onUpdateClickSoundEnabled(!clickSoundEnabled)}
-                  className={`relative inline-flex h-7 w-12 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 focus:outline-none focus:ring-2 focus:ring-emerald-600 ${
-                    clickSoundEnabled ? 'bg-emerald-600' : 'bg-slate-300 dark:bg-[#2c3b4e]'
+                  className={`relative inline-flex h-7 w-12 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 khata-focus ${
+                    clickSoundEnabled ? 'khata-switch-on' : 'bg-slate-300 dark:bg-[#2c3b4e]'
                   }`}
                 >
                   <span

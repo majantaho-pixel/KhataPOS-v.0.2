@@ -221,7 +221,24 @@ function resolveRipplePalette(target: Element): { waveColor: string; pressColor:
 
   const style = window.getComputedStyle(target);
   const bg = style.backgroundColor || '';
+  const bgImage = style.backgroundImage || '';
+  const hasGradientBg = Boolean(bgImage && bgImage !== 'none');
   const match = bg.match(/rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)(?:\s*,\s*([\d.]+))?\s*\)/i);
+
+  let themeWave = '';
+  let themePress = '';
+  if (typeof document !== 'undefined') {
+    const rootStyle = window.getComputedStyle(document.documentElement);
+    themeWave = rootStyle.getPropertyValue('--khata-ripple-accent').trim();
+    themePress = rootStyle.getPropertyValue('--khata-press-accent').trim();
+  }
+
+  if (hasGradientBg && bgImage.includes('linear-gradient')) {
+    return {
+      waveColor: 'rgba(255, 255, 255, 0.28)',
+      pressColor: 'rgba(255, 255, 255, 0.09)',
+    };
+  }
 
   if (match) {
     const r = Number(match[1]);
@@ -238,8 +255,8 @@ function resolveRipplePalette(target: Element): { waveColor: string; pressColor:
         };
       }
       return {
-        waveColor: 'rgba(15, 23, 42, 0.12)',
-        pressColor: 'rgba(15, 23, 42, 0.055)',
+        waveColor: themeWave || 'rgba(15, 23, 42, 0.12)',
+        pressColor: themePress || 'rgba(15, 23, 42, 0.055)',
       };
     }
   }
@@ -248,13 +265,13 @@ function resolveRipplePalette(target: Element): { waveColor: string; pressColor:
     typeof document !== 'undefined' && document.documentElement.classList.contains('dark');
   if (isDark) {
     return {
-      waveColor: 'rgba(255, 255, 255, 0.16)',
-      pressColor: 'rgba(255, 255, 255, 0.06)',
+      waveColor: themeWave || 'rgba(255, 255, 255, 0.16)',
+      pressColor: themePress || 'rgba(255, 255, 255, 0.06)',
     };
   }
   return {
-    waveColor: 'rgba(15, 23, 42, 0.10)',
-    pressColor: 'rgba(15, 23, 42, 0.045)',
+    waveColor: themeWave || 'rgba(15, 23, 42, 0.10)',
+    pressColor: themePress || 'rgba(15, 23, 42, 0.045)',
   };
 }
 
