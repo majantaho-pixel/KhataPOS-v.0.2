@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#059669" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="KhataPOS" />
+    <script>
+      (function () {
+        try {
+          var PRESETS = {
+            default: { splash: '#047857', lightMeta: '#059669', darkMeta: '#0b1117', forceDark: false },
+            blue: { splash: '#0369a1', lightMeta: '#0284c7', darkMeta: '#07111e', forceDark: false },
+            violet: { splash: '#5b21b6', lightMeta: '#7c3aed', darkMeta: '#0d0a1a', forceDark: false },
+            gold: { splash: '#92400e', lightMeta: '#b45309', darkMeta: '#161108', forceDark: false },
+            turquoise: { splash: '#0f766e', lightMeta: '#0d9488', darkMeta: '#061414', forceDark: false },
+            midnight: { splash: '#131321', lightMeta: '#4f46e5', darkMeta: '#131321', forceDark: false },
+            cream: { splash: '#92400e', lightMeta: '#b45309', darkMeta: '#17130d', forceDark: false }
+          };
+          var colorTheme = localStorage.getItem('khatapos_color_theme');
+          var themePref = localStorage.getItem('khatapos_theme_pref');
+          if (!colorTheme || !PRESETS[colorTheme] || !themePref) {
+            var rawState = localStorage.getItem('khata_pos_state_v1');
+            if (rawState) {
+              var parsed = JSON.parse(rawState);
+              if ((!colorTheme || !PRESETS[colorTheme]) && parsed && typeof parsed.colorTheme === 'string' && PRESETS[parsed.colorTheme]) {
+                colorTheme = parsed.colorTheme;
+              }
+              if (!themePref && parsed && (parsed.theme === 'light' || parsed.theme === 'dark' || parsed.theme === 'system')) {
+                themePref = parsed.theme;
+              }
+            }
+          }
+          if (!colorTheme || !PRESETS[colorTheme]) colorTheme = 'default';
+          if (themePref !== 'light' && themePref !== 'dark' && themePref !== 'system') themePref = 'system';
+          var preset = PRESETS[colorTheme];
+          var prefersDark = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-color-scheme: dark)').matches;
+          var isDark = preset.forceDark || themePref === 'dark' || (themePref === 'system' && prefersDark);
+          var root = document.documentElement;
+          root.classList.toggle('dark', isDark);
+          root.dataset.theme = isDark ? 'dark' : 'light';
+          root.dataset.themePreference = themePref;
+          root.dataset.colorTheme = colorTheme;
+          root.style.colorScheme = isDark ? 'dark' : 'light';
+          root.style.setProperty('--khata-boot-bg', preset.splash);
+          root.style.backgroundColor = preset.splash;
+          var meta = document.querySelector('meta[name="theme-color"]');
+          if (meta) {
+            meta.setAttribute('content', isDark ? preset.darkMeta : preset.lightMeta);
+          }
+        } catch (e) {
+          // Ignore synchronous storage access issues
+        }
+      })();
+    </script>
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <title>KhataPOS - Smart Shop Billing & Khata</title>
+    <meta name="description" content="Offline-first shop POS billing, smart loose-item calculator, digital Khata ledger, and stock management." />
+    <meta property="og:title" content="KhataPOS - Smart Shop Billing & Khata" />
+    <meta property="og:description" content="Offline-first shop POS billing, smart loose-item calculator, digital Khata ledger, and stock management." />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+    <script type="module" crossorigin src="/assets/index-DsiNj8td.js"></script>
+    <link rel="stylesheet" crossorigin href="/assets/index-D-SEnhqk.css">
+  <link rel="manifest" href="/manifest.webmanifest"></head>
+  <body>
+    <div id="root" style="min-height:100dvh;background-color:var(--khata-boot-bg, #047857)"></div>
+  </body>
+</html>
