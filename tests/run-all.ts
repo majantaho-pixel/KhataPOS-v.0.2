@@ -19,8 +19,11 @@ import {
 } from '../src/utils/calculatorParser.ts';
 import {
   createReceiptPdfBlob,
+  LEGACY_RECEIPT_ACCENT_COLOR,
   resolveReceiptBalanceContext,
   resolveReceiptPreviousKhataBalance,
+  resolveReceiptTopAccentColor,
+  resolveThemeReceiptAccentColor,
   savePdfArtifact,
 } from '../src/utils/receiptGenerator.ts';
 import {
@@ -4359,7 +4362,8 @@ async function runTests(): Promise<void> {
       );
       assert.ok(calcModalSrc.includes('evaluateCalculatorLivePreview'));
       assert.equal(calcModalSrc.includes('livePreview !== null ? `= ${livePreview}` : expression'), false);
-      assert.ok(calcModalSrc.includes("liveError !== null\n                    ? 'Error'\n                    : '0'"));
+      assert.ok(calcModalSrc.includes("liveError !== null\n          ? 'Error'\n          : '0'"));
+      assert.ok(calcModalSrc.includes('{displayedResultText}'));
       // UI classes remain completely intact
       assert.ok(calcModalSrc.includes('khata-calc-glass'));
       assert.ok(calcModalSrc.includes('khata-calc-display-glass'));
@@ -4396,6 +4400,165 @@ async function runTests(): Promise<void> {
       assert.ok(splashSrc.includes('--khata-mark-start'));
       assert.ok(splashSrc.includes('--khata-mark-end'));
       assert.ok(splashSrc.includes('--khata-accent'));
+    });
+
+    await test('Quick Calculator increases expression, result, and 0-9 digit visibility without clipping or breaking logic', async () => {
+      const readSrc = (rel: string) => fs.readFileSync(path.resolve(process.cwd(), rel), 'utf8');
+      const calcSrc = readSrc('src/components/PopupCalculatorModal.tsx');
+
+      // Larger expression display with safe wrapping/scrolling
+      assert.ok(calcSrc.includes('text-[15px] sm:text-base font-mono font-semibold'));
+      assert.ok(calcSrc.includes('break-all leading-snug min-h-[24px] max-h-[84px] overflow-y-auto'));
+
+      // Significantly larger result display with length-aware scaling & no truncate clipping
+      assert.ok(calcSrc.includes("text-4xl sm:text-[2.625rem]"));
+      assert.ok(calcSrc.includes("text-3xl sm:text-4xl"));
+      assert.ok(calcSrc.includes("text-2xl sm:text-[1.75rem]"));
+      assert.equal(calcSrc.includes('tracking-tight truncate'), false);
+      assert.ok(calcSrc.includes('tracking-tight leading-tight break-all max-w-full'));
+
+      // Numerical keypad buttons (0-9) enlarged consistently
+      const digitButtonMatches = calcSrc.match(/khata-calc-key-num font-bold text-xl sm:text-\[1\.375rem\]/g) ?? [];
+      assert.equal(digitButtonMatches.length, 4); // 3 map blocks (7-9, 4-6, 1-3) + 0 button
+
+      // Calculation engine continues handling small and large numbers cleanly
+      const smallEval = evaluateCalculatorLivePreview('12 + 34');
+      assert.equal(smallEval.ok && smallEval.formatted, '46');
+      const largeEval = evaluateCalculatorLivePreview('999999 × 123456');
+      assert.equal(largeEval.ok && largeEval.formatted, '123,455,876,544');
+    });
+
+    await test('Digital Receipt top accent line uses active theme color and preserves historical receipt theme snapshots permanently', async () => {
+      // 1. Dynamic theme accent resolution reads directly from COLOR_THEME_PRESETS
+      for (const preset of COLOR_THEME_PRESETS) {
+        assert.equal(resolveThemeReceiptAccentColor(preset.id), preset.accentHex);
+      }
+      assert.equal(resolveThemeReceiptAccentColor('default'), '#059669');
+      assert.equal(resolveThemeReceiptAccentColor('violet'), '#7c3aed');
+      assert.equal(resolveThemeReceiptAccentColor('blue'), '#0284c7');
+
+      // 2. Green receipt vs Purple receipt retain independent permanent snapshots
+      const greenReceiptColor = resolveThemeReceiptAccentColor('default');
+      const purpleReceiptColor = resolveThemeReceiptAccentColor('violet');
+
+      const greenBill: Bill = {
+        id: 'B-9101',
+        date: '2026-12-18T10:00:00.000Z',
+        paymentMode: 'Udhar',
+        customerName: 'Tariq Store',
+        customerId: 'c_theme_1',
+        total: 1500,
+        paidAmount: 0,
+        status: 'completed',
+        themeAccentColor: greenReceiptColor,
+        items: [{ productId: 'p1', name: 'Sugar', type: 'loose', qty: 10, qtyLabel: '10 kg', rate: 150, costPrice: 135, total: 1500, profit: 150 }],
+      };
+
+      const purpleBill: Bill = {
+        id: 'B-9102',
+        date: '2026-12-18T10:05:00.000Z',
+        paymentMode: 'Cash',
+        customerName: 'Tariq Store',
+        customerId: 'c_theme_1',
+        total: 800,
+        paidAmount: 800,
+        status: 'completed',
+        themeAccentColor: purpleReceiptColor,
+        items: [{ productId: 'p2', name: 'Tea Pack', type: 'packed', qty: 2, qtyLabel: '2 pc', rate: 400, costPrice: 350, total: 800, profit: 100 }],
+      };
+
+      // Legacy receipt without themeAccentColor preserves original green without adopting active theme
+      const legacyBill: Bill = {
+        id: 'B-9000',
+        date: '2025-01-01T10:00:00.000Z',
+        paymentMode: 'Cash',
+        customerName: 'Old Customer',
+        total: 500,
+        items: [{ name: 'Atta', qtyLabel: '5 kg', rate: 100, total: 500 }],
+      };
+
+      assert.equal(resolveReceiptTopAccentColor(greenBill), '#059669');
+      assert.equal(resolveReceiptTopAccentColor(purpleBill), '#7c3aed');
+      assert.equal(resolveReceiptTopAccentColor(legacyBill), LEGACY_RECEIPT_ACCENT_COLOR);
+
+      // 3. Ledger snapshots, reopened receipts, invoice edits, backups, and cloud sync all preserve themeAccentColor
+      const customerWithSnapshots: Customer = {
+        id: 'c_theme_1',
+        name: 'Tariq Store',
+        phone: '03001234567',
+        balance: 1500,
+        portalCode: 'TAR-1234',
+        ledger: [
+          {
+            id: 'l_pay_purple',
+            type: 'payment',
+            date: '2026-12-18T10:10:00.000Z',
+            amount: 300,
+            themeAccentColor: purpleReceiptColor,
+            note: 'Partial recovery',
+          },
+          {
+            id: 'l_bill_green',
+            type: 'bill',
+            date: '2026-12-18T10:00:00.000Z',
+            amount: 1500,
+            billId: 'B-9101',
+            entrySource: 'pos_bill',
+            themeAccentColor: greenReceiptColor,
+            items: [{ name: 'Sugar', qtyLabel: '10 kg', total: 1500 }],
+          },
+        ],
+      };
+
+      // Reopening earlier green bill while purple theme is active still yields green
+      const reopenedGreen = buildBillSnapshotForLedgerEntry({
+        bill: greenBill,
+        customer: customerWithSnapshots,
+        entry: customerWithSnapshots.ledger[1],
+      });
+      assert.equal(resolveReceiptTopAccentColor(reopenedGreen), '#059669');
+
+      // Reopening ledger-only payment receipt yields its captured purple snapshot
+      const reopenedPayment = buildBillSnapshotForLedgerEntry({
+        customer: customerWithSnapshots,
+        entry: customerWithSnapshots.ledger[0],
+      });
+      assert.equal(resolveReceiptTopAccentColor(reopenedPayment), '#7c3aed');
+
+      // Invoice edit preserves original bill/entry themeAccentColor & accurate balance math
+      const editRes = applyEditedInvoiceUpdate({
+        customers: [customerWithSnapshots],
+        bills: [greenBill, purpleBill],
+        customerId: 'c_theme_1',
+        entryId: 'l_bill_green',
+        editedLines: [{ lineId: '1', productId: 'p1', name: 'Sugar', type: 'loose', qty: 12, unit: 'kg', rate: 150 }],
+      });
+      assert.equal(editRes.ok, true);
+      assert.equal(editRes.updatedEntry?.themeAccentColor, '#059669');
+      assert.equal(editRes.updatedBill?.themeAccentColor, '#059669');
+      assert.equal(editRes.updatedCustomer?.balance, 1500); // 1800 bill - 300 payment = 1500
+
+      // Normalization & backup validation keep themeAccentColor intact
+      const normalized = normalizeKiranaState(
+        {
+          ...createEmptyStoreState(),
+          colorTheme: 'blue',
+          customers: [customerWithSnapshots],
+          bills: [greenBill, purpleBill, legacyBill],
+        },
+        false
+      );
+      assert.equal(normalized.bills.find((b) => b.id === 'B-9101')?.themeAccentColor, '#059669');
+      assert.equal(normalized.bills.find((b) => b.id === 'B-9102')?.themeAccentColor, '#7c3aed');
+      assert.equal(normalized.bills.find((b) => b.id === 'B-9000')?.themeAccentColor, undefined);
+
+      // Receipt canvas renderer & App.tsx capture wiring check
+      const readSrc = (rel: string) => fs.readFileSync(path.resolve(process.cwd(), rel), 'utf8');
+      const receiptGenSrc = readSrc('src/utils/receiptGenerator.ts');
+      assert.ok(receiptGenSrc.includes('ctx.fillStyle = resolveReceiptTopAccentColor(bill);'));
+      assert.equal(receiptGenSrc.includes("ctx.fillStyle = '#047857';\n  ctx.fillRect(0, 0, width, 16);"), false);
+      const appSrc = readSrc('src/App.tsx');
+      assert.ok(appSrc.includes('resolveThemeReceiptAccentColor('));
     });
 
     console.log(`\nAll ${passed} KhataPOS automated tests passed!`);

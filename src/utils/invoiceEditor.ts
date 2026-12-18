@@ -245,6 +245,7 @@ export function buildBillSnapshotForLedgerEntry(params: {
       status: 'completed',
       receiptKind: 'payment',
       receiptTransactionId: entry.id,
+      ...(entry.themeAccentColor ? { themeAccentColor: entry.themeAccentColor } : {}),
       ...(entry.note ? { note: entry.note } : {}),
       items: [
         {
@@ -263,11 +264,13 @@ export function buildBillSnapshotForLedgerEntry(params: {
   const receiptKind = entry.entrySource === 'manual_udhar' ? 'manual_udhar' : 'bill';
 
   if (bill) {
+    const resolvedThemeAccentColor = bill.themeAccentColor || entry.themeAccentColor;
     return {
       ...bill,
       customerName: customer.name || bill.customerName,
       receiptKind,
       receiptTransactionId: entry.id,
+      ...(resolvedThemeAccentColor ? { themeAccentColor: resolvedThemeAccentColor } : {}),
       ...(entry.note ? { note: entry.note } : {}),
     };
   }
@@ -310,6 +313,7 @@ export function buildBillSnapshotForLedgerEntry(params: {
     status: 'completed',
     receiptKind,
     receiptTransactionId: entry.id,
+    ...(entry.themeAccentColor ? { themeAccentColor: entry.themeAccentColor } : {}),
     ...(entry.note ? { note: entry.note } : {}),
     items,
     editHistory: entry.editHistory,
@@ -637,6 +641,7 @@ export function applyEditedInvoiceUpdate(
       paidAmount: 0,
       totalProfit: billItems.reduce((sum, it) => sum + (it.profit || 0), 0),
       status: 'completed',
+      ...(targetEntry.themeAccentColor ? { themeAccentColor: targetEntry.themeAccentColor } : {}),
       items: billItems,
       editHistory: nextEditHistory,
     } satisfies Bill);

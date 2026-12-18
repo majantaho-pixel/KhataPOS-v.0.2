@@ -28,6 +28,22 @@ export const PopupCalculatorModal: React.FC<PopupCalculatorModalProps> = ({ onCl
   const liveError =
     liveEval && !liveEval.ok && liveEval.kind === 'error' ? (liveEval.error || 'Error') : null;
 
+  const displayedResultText =
+    evaluatedResult !== null
+      ? evaluatedResult
+      : livePreview !== null
+        ? `= ${livePreview}`
+        : liveError !== null
+          ? 'Error'
+          : '0';
+
+  const resultFontSizeClass =
+    displayedResultText.length > 15
+      ? 'text-2xl sm:text-[1.75rem]'
+      : displayedResultText.length > 11
+        ? 'text-3xl sm:text-4xl'
+        : 'text-4xl sm:text-[2.625rem]';
+
   const appendChar = useCallback(
     (ch: string) => {
       setErrorMsg(null);
@@ -254,25 +270,19 @@ export const PopupCalculatorModal: React.FC<PopupCalculatorModalProps> = ({ onCl
         </div>
 
         {/* Display Screen */}
-        <div className="khata-calc-display-glass rounded-2xl p-3.5 mb-3.5 min-h-[96px] flex flex-col justify-between text-right">
+        <div className="khata-calc-display-glass rounded-2xl p-3.5 mb-3.5 min-h-[108px] flex flex-col justify-between text-right">
           <div
-            className="text-xs sm:text-sm font-mono text-slate-500 dark:text-slate-400 break-all min-h-[20px] tabular-nums"
+            className="text-[15px] sm:text-base font-mono font-semibold text-slate-600 dark:text-slate-300 break-all leading-snug min-h-[24px] max-h-[84px] overflow-y-auto tabular-nums"
             data-testid="calc-expression-display"
           >
             {lastExpression || expression || '0'}
           </div>
-          <div className="mt-1">
+          <div className="mt-1.5">
             <div
-              className="text-2xl sm:text-3xl font-extrabold tabular-nums tracking-tight truncate"
+              className={`${resultFontSizeClass} font-extrabold tabular-nums tracking-tight leading-tight break-all max-w-full`}
               data-testid="calc-result-display"
             >
-              {evaluatedResult !== null
-                ? evaluatedResult
-                : livePreview !== null
-                  ? `= ${livePreview}`
-                  : liveError !== null
-                    ? 'Error'
-                    : '0'}
+              {displayedResultText}
             </div>
             {(errorMsg || liveError) && (
               <div
@@ -351,7 +361,7 @@ export const PopupCalculatorModal: React.FC<PopupCalculatorModalProps> = ({ onCl
               key={digit}
               type="button"
               onClick={() => appendChar(digit)}
-              className="min-h-[48px] rounded-2xl khata-calc-key-num font-bold text-base tabular-nums active:scale-[0.97]"
+              className="min-h-[48px] rounded-2xl khata-calc-key-num font-bold text-xl sm:text-[1.375rem] tabular-nums active:scale-[0.97]"
             >
               {digit}
             </button>
@@ -369,7 +379,7 @@ export const PopupCalculatorModal: React.FC<PopupCalculatorModalProps> = ({ onCl
               key={digit}
               type="button"
               onClick={() => appendChar(digit)}
-              className="min-h-[48px] rounded-2xl khata-calc-key-num font-bold text-base tabular-nums active:scale-[0.97]"
+              className="min-h-[48px] rounded-2xl khata-calc-key-num font-bold text-xl sm:text-[1.375rem] tabular-nums active:scale-[0.97]"
             >
               {digit}
             </button>
@@ -387,7 +397,7 @@ export const PopupCalculatorModal: React.FC<PopupCalculatorModalProps> = ({ onCl
               key={digit}
               type="button"
               onClick={() => appendChar(digit)}
-              className="min-h-[48px] rounded-2xl khata-calc-key-num font-bold text-base tabular-nums active:scale-[0.97]"
+              className="min-h-[48px] rounded-2xl khata-calc-key-num font-bold text-xl sm:text-[1.375rem] tabular-nums active:scale-[0.97]"
             >
               {digit}
             </button>
@@ -403,7 +413,7 @@ export const PopupCalculatorModal: React.FC<PopupCalculatorModalProps> = ({ onCl
           <button
             type="button"
             onClick={() => appendChar('0')}
-            className="col-span-2 min-h-[48px] rounded-2xl khata-calc-key-num font-bold text-base tabular-nums active:scale-[0.97]"
+            className="col-span-2 min-h-[48px] rounded-2xl khata-calc-key-num font-bold text-xl sm:text-[1.375rem] tabular-nums active:scale-[0.97]"
           >
             0
           </button>

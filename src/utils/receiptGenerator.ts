@@ -1,10 +1,25 @@
 import { jsPDF } from 'jspdf';
-import type { Bill, Customer } from '../types.ts';
+import type { AppColorTheme, Bill, Customer } from '../types.ts';
 import { formatDate } from '../data/defaultData.ts';
 import {
   computeCustomerAccounting,
   formatPlainRupees,
 } from './ledgerAccounting.ts';
+import { getColorThemePreset } from './themeManager.ts';
+
+export const LEGACY_RECEIPT_ACCENT_COLOR = '#047857';
+
+export function resolveThemeReceiptAccentColor(colorTheme?: AppColorTheme): string {
+  return getColorThemePreset(colorTheme ?? 'default').accentHex;
+}
+
+export function resolveReceiptTopAccentColor(bill: Pick<Bill, 'themeAccentColor'>): string {
+  const saved = typeof bill.themeAccentColor === 'string' ? bill.themeAccentColor.trim() : '';
+  if (/^#[0-9a-fA-F]{3,8}$/.test(saved)) {
+    return saved;
+  }
+  return LEGACY_RECEIPT_ACCENT_COLOR;
+}
 
 export interface GeneratedReceiptArtifact {
   dataUrl: string;
@@ -491,8 +506,8 @@ export function generateReceiptCanvasData(params: {
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, width, totalHeight);
 
-  // Emerald brand accent bar at top edge
-  ctx.fillStyle = '#047857';
+  // Captured theme accent bar at top edge (immutable snapshot per receipt)
+  ctx.fillStyle = resolveReceiptTopAccentColor(bill);
   ctx.fillRect(0, 0, width, 16);
 
   // Subtle paper border

@@ -88,6 +88,7 @@ export interface LedgerEntry {
   entrySource?: 'pos_bill' | 'manual_udhar' | 'payment';
   attachmentId?: string;
   attachmentType?: AttachmentType;
+  themeAccentColor?: string;
   editHistory?: InvoiceEditAuditEntry[];
 }
 
@@ -140,6 +141,7 @@ export interface Bill {
   editHistory?: InvoiceEditAuditEntry[];
   receiptKind?: 'bill' | 'payment' | 'manual_udhar';
   receiptTransactionId?: string;
+  themeAccentColor?: string;
   note?: string;
 }
 

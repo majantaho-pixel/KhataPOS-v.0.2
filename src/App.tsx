@@ -101,7 +101,10 @@ import {
   buildBillSnapshotForLedgerEntry,
   type EditableInvoiceLine,
 } from './utils/invoiceEditor';
-import { generateReceiptCanvasData } from './utils/receiptGenerator';
+import {
+  generateReceiptCanvasData,
+  resolveThemeReceiptAccentColor,
+} from './utils/receiptGenerator';
 import {
   buildCompleteBackupEnvelope,
   formatBackupTimestampFilename,
@@ -923,6 +926,12 @@ export default function App() {
       const customerName = targetCustomer ? targetCustomer.name : 'Walk-in Customer';
       const billCustId = targetCustomer ? targetCustomer.id : null;
 
+      const resolvedColorTheme =
+        currentState.colorTheme !== undefined
+          ? normalizeAppColorTheme(currentState.colorTheme)
+          : readStoredColorThemePreference();
+      const themeAccentColor = resolveThemeReceiptAccentColor(resolvedColorTheme);
+
       const newBill: Bill = {
         id: billId,
         date: nowIso,
@@ -933,6 +942,7 @@ export default function App() {
         paidAmount,
         totalProfit: billItems.reduce((sum, it) => sum + (it.profit || 0), 0),
         status: 'completed',
+        themeAccentColor,
         items: billItems,
       };
 
@@ -952,6 +962,7 @@ export default function App() {
           entrySource: 'pos_bill',
           attachmentId,
           attachmentType: 'AUTO_RECEIPT',
+          themeAccentColor,
           items: cart.map((ci) => ({
             name: ci.name,
             qtyLabel: ci.qtyLabel,
@@ -968,6 +979,7 @@ export default function App() {
             amount: paidAmount,
             billId,
             entrySource: 'payment',
+            themeAccentColor,
             note:
               paymentMode === 'Udhar'
                 ? `Cash paid with Bill #${billId}`
@@ -1088,6 +1100,12 @@ export default function App() {
       showToast('Enter a valid positive payment amount');
       return;
     }
+    const paymentThemeColorTheme =
+      stateRef.current.colorTheme !== undefined
+        ? normalizeAppColorTheme(stateRef.current.colorTheme)
+        : readStoredColorThemePreference();
+    const paymentThemeAccentColor = resolveThemeReceiptAccentColor(paymentThemeColorTheme);
+
     const nextCustomers = stateRef.current.customers.map((c) => {
       if (c.id !== customerId) return c;
       const nextLedger = [
@@ -1096,6 +1114,7 @@ export default function App() {
           type: 'payment' as const,
           date: new Date().toISOString(),
           amount: cleanAmt,
+          themeAccentColor: paymentThemeAccentColor,
           note,
         },
         ...c.ledger,

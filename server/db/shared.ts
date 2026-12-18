@@ -101,6 +101,7 @@ export function mergeLedgerEntries(
         attachmentType: prev.attachmentType || e.attachmentType,
         entrySource: prev.entrySource || e.entrySource,
         billId: prev.billId || e.billId,
+        themeAccentColor: prev.themeAccentColor || e.themeAccentColor,
       });
     }
   }
@@ -134,7 +135,14 @@ export function mergeBills(existing: Bill[], incoming: Bill[]): Bill[] {
     if (b && typeof b.id === 'string') map.set(b.id, b);
   }
   for (const b of incoming) {
-    if (b && typeof b.id === 'string') map.set(b.id, b);
+    if (b && typeof b.id === 'string') {
+      const prev = map.get(b.id);
+      const preservedThemeColor = prev?.themeAccentColor || b.themeAccentColor;
+      map.set(
+        b.id,
+        preservedThemeColor ? { ...b, themeAccentColor: preservedThemeColor } : b
+      );
+    }
   }
   return Array.from(map.values()).sort(
     (a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()
