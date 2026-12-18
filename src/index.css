@@ -1058,14 +1058,14 @@ html.dark .khata-calc-key-op:hover {
 .khata-bio-success-fill {
   fill: #ffffff;
   opacity: 0;
-  animation: khata-bio-fill-in 320ms ease-out forwards;
+  animation: khata-bio-fill-in 260ms ease-out forwards;
 }
 
 .khata-bio-success-ring {
   stroke: var(--khata-accent, #059669);
   stroke-dasharray: 239;
   stroke-dashoffset: 239;
-  animation: khata-bio-circle-draw 800ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: khata-bio-circle-draw 460ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 .khata-bio-success-check {
@@ -1073,7 +1073,7 @@ html.dark .khata-calc-key-op:hover {
   stroke-dasharray: 48;
   stroke-dashoffset: 48;
   opacity: 0;
-  animation: khata-bio-check-draw 450ms cubic-bezier(0.22, 1, 0.36, 1) 820ms forwards;
+  animation: khata-bio-check-draw 340ms cubic-bezier(0.22, 1, 0.36, 1) 480ms forwards;
 }
 
 html.dark .khata-bio-success-fill {

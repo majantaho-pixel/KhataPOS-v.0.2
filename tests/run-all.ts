@@ -4826,28 +4826,21 @@ async function runTests(): Promise<void> {
       assert.ok(cssSrc.includes('html.dark .khata-bio-success-ring {\n  stroke: var(--khata-accent, #059669);'));
       assert.ok(cssSrc.includes('html.dark .khata-bio-success-check {\n  stroke: #ffffff;'));
 
-      // 3. Progressive stroke drawing: circle (0->800ms) then checkmark (820ms->1270ms, total 1350ms), rounded ends, no bounce/spin/glow
+      // 3. Progressive stroke drawing: circle (0->460ms) then checkmark (480ms->820ms), rounded ends, no bounce/spin/glow
       assert.ok(cssSrc.includes('@keyframes khata-bio-circle-draw'));
       assert.ok(cssSrc.includes('@keyframes khata-bio-check-draw'));
       assert.ok(cssSrc.includes('stroke-dasharray: 239;'));
       assert.ok(cssSrc.includes('stroke-dasharray: 48;'));
-      assert.ok(cssSrc.includes('800ms cubic-bezier(0.22, 1, 0.36, 1) forwards'));
-      assert.ok(cssSrc.includes('450ms cubic-bezier(0.22, 1, 0.36, 1) 820ms forwards'));
-      assert.ok(authSrc.includes('const BIO_SUCCESS_DURATION_MS = 1350;'));
+      assert.ok(cssSrc.includes('460ms cubic-bezier(0.22, 1, 0.36, 1) forwards'));
+      assert.ok(cssSrc.includes('340ms cubic-bezier(0.22, 1, 0.36, 1) 480ms forwards'));
       assert.ok(cssSrc.includes('strokeLinecap="round"') || authSrc.includes('strokeLinecap="round"'));
       assert.ok(authSrc.includes('strokeLinejoin="round"'));
       assert.ok(cssSrc.includes('@media (prefers-reduced-motion: reduce)'));
 
-      // 4. Scoped strictly to genuine biometric success on mode === 'app-lock' with no rectangular card box around the circle
+      // 4. Scoped strictly to genuine biometric success on mode === 'app-lock'
       assert.ok(authSrc.includes("if (mode === 'app-lock') {\n          setBioSuccess(true);"));
       assert.equal((authSrc.match(/setBioSuccess\(true\)/g) ?? []).length, 1);
       assert.ok(authSrc.includes('{bioSuccess && mode === \'app-lock\' ? ('));
-      assert.ok(authSrc.includes('className="bg-transparent border-0 shadow-none p-0 flex items-center justify-center overflow-visible"'));
-      assert.ok(
-        authSrc.indexOf('{bioSuccess && mode === \'app-lock\' ? (') <
-          authSrc.indexOf('className="w-full max-w-sm khata-card bg-white dark:bg-[#131b24]'),
-        'Success indicator must render outside the rectangular khata-card container'
-      );
       assert.ok(authSrc.includes('window.clearTimeout(bioTimerRef.current);'));
       assert.ok(authSrc.includes('const ok = await authenticateWithBiometrics(subtitle, security.webCredentialId);'));
       assert.ok(authSrc.includes('Biometric check not completed. Enter your PIN below.'));

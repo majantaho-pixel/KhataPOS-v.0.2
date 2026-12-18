@@ -23,7 +23,7 @@ interface AuthGateModalProps {
   onOpenSecuritySettings?: () => void;
 }
 
-const BIO_SUCCESS_DURATION_MS = 1350;
+const BIO_SUCCESS_DURATION_MS = 1150;
 const BIO_SUCCESS_REDUCED_DURATION_MS = 280;
 
 const BiometricSuccessIndicator: React.FC = () => (
@@ -31,7 +31,7 @@ const BiometricSuccessIndicator: React.FC = () => (
     viewBox="0 0 88 88"
     fill="none"
     xmlns="http://www.w3.org/2000/svg"
-    className="w-20 h-20 mx-auto overflow-visible"
+    className="w-20 h-20 mx-auto"
     role="img"
     aria-label="Fingerprint authentication successful"
   >
@@ -302,17 +302,22 @@ export const AuthGateModal: React.FC<AuthGateModalProps> = ({
       role="dialog"
       aria-modal="true"
     >
-      {bioSuccess && mode === 'app-lock' ? (
-        <div
-          className="bg-transparent border-0 shadow-none p-0 flex items-center justify-center overflow-visible"
-          role="status"
-          aria-live="polite"
-        >
-          <BiometricSuccessIndicator />
-        </div>
-      ) : (
-        <div className="w-full max-w-sm khata-card bg-white dark:bg-[#131b24] border dark:border-[#273545] rounded-2xl p-6 shadow-2xl space-y-4">
-          <div className="flex items-start justify-between gap-3">
+      <div className="w-full max-w-sm khata-card bg-white dark:bg-[#131b24] border dark:border-[#273545] rounded-2xl p-6 shadow-2xl space-y-4">
+        {bioSuccess && mode === 'app-lock' ? (
+          <div className="py-6 flex flex-col items-center justify-center text-center gap-4" role="status" aria-live="polite">
+            <BiometricSuccessIndicator />
+            <div className="space-y-1">
+              <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
+                Authenticated
+              </h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Opening KhataPOS...
+              </p>
+            </div>
+          </div>
+        ) : (
+        <>
+        <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl khata-badge-accent border flex items-center justify-center shrink-0">
               <Lock className="w-5 h-5" />
@@ -491,8 +496,9 @@ export const AuthGateModal: React.FC<AuthGateModalProps> = ({
             )}
           </div>
         )}
-        </div>
-      )}
+        </>
+        )}
+      </div>
     </div>
   );
 };
