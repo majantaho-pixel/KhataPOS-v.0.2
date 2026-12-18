@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Fingerprint, KeyRound, Lock, ShieldAlert, X } from 'lucide-react';
 import { SecuritySettings } from '../types';
 import {
@@ -23,6 +23,38 @@ interface AuthGateModalProps {
   onOpenSecuritySettings?: () => void;
 }
 
+const BIO_SUCCESS_DURATION_MS = 1150;
+const BIO_SUCCESS_REDUCED_DURATION_MS = 280;
+
+const BiometricSuccessIndicator: React.FC = () => (
+  <svg
+    viewBox="0 0 88 88"
+    fill="none"
+    xmlns="http://www.w3.org/2000/svg"
+    className="w-20 h-20 mx-auto"
+    role="img"
+    aria-label="Fingerprint authentication successful"
+  >
+    <circle cx="44" cy="44" r="38" className="khata-bio-success-fill" />
+    <circle
+      cx="44"
+      cy="44"
+      r="38"
+      strokeWidth="4"
+      strokeLinecap="round"
+      transform="rotate(-90 44 44)"
+      className="khata-bio-success-ring"
+    />
+    <path
+      d="M27.5 45.2L38.4 56.1L61 33.5"
+      strokeWidth="4.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className="khata-bio-success-check"
+    />
+  </svg>
+);
+
 export const AuthGateModal: React.FC<AuthGateModalProps> = ({
   mode,
   title,
@@ -36,6 +68,10 @@ export const AuthGateModal: React.FC<AuthGateModalProps> = ({
   const [pinInput, setPinInput] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
   const [busy, setBusy] = useState(false);
+  const [bioSuccess, setBioSuccess] = useState(false);
+  const bioTimerRef = useRef<number | null>(null);
+  const onVerifiedRef = useRef(onVerified);
+  onVerifiedRef.current = onVerified;
   const [lockSeconds, setLockSeconds] = useState(() =>
     getLockoutRemainingSeconds(security)
   );
@@ -60,15 +96,39 @@ export const AuthGateModal: React.FC<AuthGateModalProps> = ({
     return () => window.clearInterval(id);
   }, [security]);
 
+  useEffect(() => {
+    return () => {
+      if (bioTimerRef.current !== null) {
+        window.clearTimeout(bioTimerRef.current);
+        bioTimerRef.current = null;
+      }
+    };
+  }, []);
+
   const tryBiometricAuth = async () => {
-    if (!hasBiometric || busy) return;
+    if (!hasBiometric || busy || bioSuccess) return;
     setBusy(true);
     setErrorMsg('');
     try {
       const ok = await authenticateWithBiometrics(subtitle, security.webCredentialId);
       if (ok) {
         onUpdateSecurity(clearFailedSecurityState(security));
-        onVerified();
+        if (mode === 'app-lock') {
+          setBioSuccess(true);
+          const prefersReduced =
+            typeof window !== 'undefined' &&
+            typeof window.matchMedia === 'function' &&
+            window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+          const delayMs = prefersReduced
+            ? BIO_SUCCESS_REDUCED_DURATION_MS
+            : BIO_SUCCESS_DURATION_MS;
+          bioTimerRef.current = window.setTimeout(() => {
+            bioTimerRef.current = null;
+            onVerifiedRef.current();
+          }, delayMs);
+        } else {
+          onVerified();
+        }
       } else {
         setErrorMsg(
           hasPin
@@ -91,7 +151,7 @@ export const AuthGateModal: React.FC<AuthGateModalProps> = ({
 
   const handlePinSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!hasPin || busy) return;
+    if (!hasPin || busy || bioSuccess) return;
 
     const remaining = getLockoutRemainingSeconds(security);
     if (remaining > 0) {
@@ -243,6 +303,20 @@ export const AuthGateModal: React.FC<AuthGateModalProps> = ({
       aria-modal="true"
     >
       <div className="w-full max-w-sm khata-card bg-white dark:bg-[#131b24] border dark:border-[#273545] rounded-2xl p-6 shadow-2xl space-y-4">
+        {bioSuccess && mode === 'app-lock' ? (
+          <div className="py-6 flex flex-col items-center justify-center text-center gap-4" role="status" aria-live="polite">
+            <BiometricSuccessIndicator />
+            <div className="space-y-1">
+              <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
+                Authenticated
+              </h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Opening KhataPOS...
+              </p>
+            </div>
+          </div>
+        ) : (
+        <>
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl khata-badge-accent border flex items-center justify-center shrink-0">
@@ -421,6 +495,8 @@ export const AuthGateModal: React.FC<AuthGateModalProps> = ({
               </div>
             )}
           </div>
+        )}
+        </>
         )}
       </div>
     </div>

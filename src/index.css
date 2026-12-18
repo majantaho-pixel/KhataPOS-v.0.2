@@ -1053,3 +1053,86 @@ html.dark .khata-calc-key-op:hover {
     display: none !important;
   }
 }
+
+/* Main App Login Fingerprint Authentication Success Indicator (Theme-Adaptive) */
+.khata-bio-success-fill {
+  fill: #ffffff;
+  opacity: 0;
+  animation: khata-bio-fill-in 260ms ease-out forwards;
+}
+
+.khata-bio-success-ring {
+  stroke: var(--khata-accent, #059669);
+  stroke-dasharray: 239;
+  stroke-dashoffset: 239;
+  animation: khata-bio-circle-draw 460ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.khata-bio-success-check {
+  stroke: var(--khata-accent, #059669);
+  stroke-dasharray: 48;
+  stroke-dashoffset: 48;
+  opacity: 0;
+  animation: khata-bio-check-draw 340ms cubic-bezier(0.22, 1, 0.36, 1) 480ms forwards;
+}
+
+html.dark .khata-bio-success-fill {
+  fill: var(--khata-accent, #059669);
+}
+
+html.dark .khata-bio-success-ring {
+  stroke: var(--khata-accent, #059669);
+}
+
+html.dark .khata-bio-success-check {
+  stroke: #ffffff;
+}
+
+@keyframes khata-bio-fill-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes khata-bio-circle-draw {
+  from {
+    stroke-dashoffset: 239;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes khata-bio-check-draw {
+  0% {
+    stroke-dashoffset: 48;
+    opacity: 0;
+  }
+  6% {
+    opacity: 1;
+  }
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .khata-bio-success-fill {
+    animation: none;
+    opacity: 1;
+  }
+  .khata-bio-success-ring {
+    animation: none;
+    stroke-dashoffset: 0;
+  }
+  .khata-bio-success-check {
+    animation: none;
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+}
+

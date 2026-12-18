@@ -4810,6 +4810,47 @@ async function runTests(): Promise<void> {
       }
     });
 
+    await test('Main app login fingerprint success indicator animates circle then checkmark with theme-adaptive Light/Dark colors without affecting other auth flows', async () => {
+      const readSrc = (rel: string) => fs.readFileSync(path.resolve(process.cwd(), rel), 'utf8');
+      const cssSrc = readSrc('src/index.css');
+      const authSrc = readSrc('src/components/AuthGateModal.tsx');
+      const appSrc = readSrc('src/App.tsx');
+
+      // 1. Light Theme: pure white fill + active theme accent outline & checkmark
+      assert.ok(cssSrc.includes('.khata-bio-success-fill {\n  fill: #ffffff;'));
+      assert.ok(cssSrc.includes('.khata-bio-success-ring {\n  stroke: var(--khata-accent, #059669);'));
+      assert.ok(cssSrc.includes('.khata-bio-success-check {\n  stroke: var(--khata-accent, #059669);'));
+
+      // 2. Dark Theme: active theme accent fill & outline + pure white checkmark
+      assert.ok(cssSrc.includes('html.dark .khata-bio-success-fill {\n  fill: var(--khata-accent, #059669);'));
+      assert.ok(cssSrc.includes('html.dark .khata-bio-success-ring {\n  stroke: var(--khata-accent, #059669);'));
+      assert.ok(cssSrc.includes('html.dark .khata-bio-success-check {\n  stroke: #ffffff;'));
+
+      // 3. Progressive stroke drawing: circle (0->460ms) then checkmark (480ms->820ms), rounded ends, no bounce/spin/glow
+      assert.ok(cssSrc.includes('@keyframes khata-bio-circle-draw'));
+      assert.ok(cssSrc.includes('@keyframes khata-bio-check-draw'));
+      assert.ok(cssSrc.includes('stroke-dasharray: 239;'));
+      assert.ok(cssSrc.includes('stroke-dasharray: 48;'));
+      assert.ok(cssSrc.includes('460ms cubic-bezier(0.22, 1, 0.36, 1) forwards'));
+      assert.ok(cssSrc.includes('340ms cubic-bezier(0.22, 1, 0.36, 1) 480ms forwards'));
+      assert.ok(cssSrc.includes('strokeLinecap="round"') || authSrc.includes('strokeLinecap="round"'));
+      assert.ok(authSrc.includes('strokeLinejoin="round"'));
+      assert.ok(cssSrc.includes('@media (prefers-reduced-motion: reduce)'));
+
+      // 4. Scoped strictly to genuine biometric success on mode === 'app-lock'
+      assert.ok(authSrc.includes("if (mode === 'app-lock') {\n          setBioSuccess(true);"));
+      assert.equal((authSrc.match(/setBioSuccess\(true\)/g) ?? []).length, 1);
+      assert.ok(authSrc.includes('{bioSuccess && mode === \'app-lock\' ? ('));
+      assert.ok(authSrc.includes('window.clearTimeout(bioTimerRef.current);'));
+      assert.ok(authSrc.includes('const ok = await authenticateWithBiometrics(subtitle, security.webCredentialId);'));
+      assert.ok(authSrc.includes('Biometric check not completed. Enter your PIN below.'));
+      assert.ok(authSrc.includes('Biometric authentication failed. Please try again.'));
+
+      // 5. Verify App.tsx keeps mode='app-lock' solely for main login screen and action-verify for internal checks
+      assert.equal((appSrc.match(/mode="app-lock"/g) ?? []).length, 1);
+      assert.equal((appSrc.match(/mode="action-verify"/g) ?? []).length, 3);
+    });
+
     console.log(`\nAll ${passed} KhataPOS automated tests passed!`);
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
