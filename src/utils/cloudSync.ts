@@ -1,6 +1,7 @@
 import type {
   Bill,
   Customer,
+  CustomProductOrder,
   KiranaAppState,
   LedgerAttachment,
   OwnerAccountProfile,
@@ -115,6 +116,7 @@ export interface StoreRestorePayload {
   sharingPreference: SharingPreference;
   customShareTemplate: string;
   posSortMode?: PosSortMode;
+  customProductOrder?: CustomProductOrder;
   lastSync: string;
   products: Product[];
   deletedProductIds: string[];
@@ -204,6 +206,7 @@ export async function syncStoreToLocalServer(state: KiranaAppState): Promise<Loc
       sharingPreference: state.sharingPreference || 'whatsapp',
       customShareTemplate: state.customShareTemplate || '',
       posSortMode: state.posSortMode || 'best_selling',
+      customProductOrder: state.customProductOrder || { loose: [], packed: [] },
       products: state.products,
       deletedProductIds: state.deletedProductIds || [],
       stockLots: state.stockLots || [],

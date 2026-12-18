@@ -68,8 +68,17 @@ import {
 import {
   computeProductBillFrequency,
   computeRecordsSummary,
+  moveProductIdInOrder,
+  normalizeCustomProductOrder,
+  normalizePosSortMode,
   sortPosProducts,
 } from '../src/utils/recordsMetrics.ts';
+import {
+  buildOrderedGridSlots,
+  computeEdgeAutoScrollDelta,
+  resolveLiveDropTargetId,
+  resolveStableGridTargetIndex,
+} from '../src/utils/dragSortHelpers.ts';
 import {
   buildCustomerRateListEntries,
   buildRateListLayoutPlan,
@@ -3201,18 +3210,20 @@ async function runTests(): Promise<void> {
     await test('All four search bars provide a conditional clear (×) button with focus retention and auto-clear on result selection', async () => {
       const readSrc = (rel: string) => fs.readFileSync(path.resolve(process.cwd(), rel), 'utf8');
 
-      // 1. Billing / POS search bar
+      // 1. Billing / POS search bar (reused via BillingProductList)
       const appSrc = readSrc('src/App.tsx');
+      const billingListSrc = readSrc('src/components/BillingProductList.tsx');
       assert.ok(appSrc.includes('posSearchInputRef'));
-      assert.ok(appSrc.includes('posSearch.length > 0'));
-      assert.ok(appSrc.includes('posSearchInputRef.current?.focus()'));
+      assert.ok(billingListSrc.includes('search.length > 0'));
+      assert.ok(billingListSrc.includes('resolvedSearchRef.current?.focus()'));
       assert.ok(appSrc.includes("if (posSearch) setPosSearch('')"));
 
-      // 2. Khata search bar
+      // 2. Khata search bar (reused via KhataCustomerList)
       const khataSrc = readSrc('src/components/KhataView.tsx');
-      assert.ok(khataSrc.includes('searchInputRef'));
-      assert.ok(khataSrc.includes('search.length > 0'));
-      assert.ok(khataSrc.includes('searchInputRef.current?.focus()'));
+      const khataListSrc = readSrc('src/components/KhataCustomerList.tsx');
+      assert.ok(khataListSrc.includes('searchInputRef'));
+      assert.ok(khataListSrc.includes('search.length > 0'));
+      assert.ok(khataListSrc.includes('searchInputRef.current?.focus()'));
       assert.ok(khataSrc.includes("if (search) setSearch('')"));
 
       // 3. Stock search bar
@@ -3313,6 +3324,7 @@ async function runTests(): Promise<void> {
     await test('Khata Screen uses exact Red/Green palette (#FEF1F2, #D94350, #F0F9F3, #43B879) scoped strictly to the Khata Screen', async () => {
       const readSrc = (rel: string) => fs.readFileSync(path.resolve(process.cwd(), rel), 'utf8');
       const khataSrc = readSrc('src/components/KhataView.tsx');
+      const khataListSrc = readSrc('src/components/KhataCustomerList.tsx');
       const appSrc = readSrc('src/App.tsx');
 
       // Total Market Udhar Card & customer list colors + layout + larger figure sizes
@@ -3320,9 +3332,11 @@ async function runTests(): Promise<void> {
       assert.ok(khataSrc.includes('text-[#D94350]'));
       assert.ok(khataSrc.includes('bg-[#D94350]'));
       assert.ok(khataSrc.includes('text-3xl sm:text-4xl'));
-      assert.ok(khataSrc.includes('text-lg font-extrabold tabular-nums ${khataListBalanceToneClass'));
+      assert.ok(khataListSrc.includes('text-lg font-extrabold tabular-nums ${khataListBalanceToneClass'));
       assert.ok(khataSrc.includes('text-[#43B879]'));
-      assert.ok(khataSrc.includes('khataListBalanceToneClass'));
+      assert.ok(khataListSrc.includes('text-[#43B879]'));
+      assert.ok(khataListSrc.includes('text-[#D94350]'));
+      assert.ok(khataListSrc.includes('khataListBalanceToneClass'));
       // Existing customer ledger modal balanceToneClass untouched
       assert.ok(khataSrc.includes("if (status === 'DEBIT') return 'text-rose-600 dark:text-rose-400';"));
 
@@ -4849,6 +4863,176 @@ async function runTests(): Promise<void> {
       // 5. Verify App.tsx keeps mode='app-lock' solely for main login screen and action-verify for internal checks
       assert.equal((appSrc.match(/mode="app-lock"/g) ?? []).length, 1);
       assert.equal((appSrc.match(/mode="action-verify"/g) ?? []).length, 3);
+    });
+
+    await test('Five scoped enhancements: red in-bill badge, Custom sort with separate Loose/Packed order, reused Khata list for Udhar popup, and shared BillingProductList in Edit Invoice', async () => {
+      const readSrc = (rel: string) => fs.readFileSync(path.resolve(process.cwd(), rel), 'utf8');
+      const billingListSrc = readSrc('src/components/BillingProductList.tsx');
+      const khataListSrc = readSrc('src/components/KhataCustomerList.tsx');
+      const khataViewSrc = readSrc('src/components/KhataView.tsx');
+      const cartPanelSrc = readSrc('src/components/CartPanel.tsx');
+      const editInvoiceSrc = readSrc('src/components/EditInvoiceModal.tsx');
+      const appSrc = readSrc('src/App.tsx');
+
+      // 1. Product Added badge: red color ONLY, wording & typography preserved
+      assert.ok(billingListSrc.includes('className="text-red-600 dark:text-red-400 font-bold tabular-nums"'));
+      assert.ok(billingListSrc.includes("{isLoose ? `${inCartCount}× in bill` : `${inCartCount} in bill`}"));
+
+      // 2. Exact sorting button label "Custom" alongside Best Selling & A-Z (no extra labels like "Arrangement")
+      assert.ok(billingListSrc.includes('>Custom<') || />\s*Custom\s*<\/button>/.test(billingListSrc));
+      assert.equal(billingListSrc.includes('Custom Arrangement'), false);
+      assert.ok(billingListSrc.includes('LONG_PRESS_DELAY_MS'));
+      assert.ok(billingListSrc.includes("sortMode !== 'custom'"));
+      assert.ok(billingListSrc.includes('createPortal('));
+      assert.ok(billingListSrc.includes('buildOrderedGridSlots('));
+      assert.ok(billingListSrc.includes('resolveStableGridTargetIndex('));
+      assert.ok(billingListSrc.includes('data-product-slot-id={p.id}'));
+      assert.ok(billingListSrc.includes('node.offsetLeft'));
+      assert.equal(billingListSrc.includes('REORDER_COOLDOWN_MS'), false);
+      assert.ok(billingListSrc.includes('computeEdgeAutoScrollDelta('));
+      assert.ok(billingListSrc.includes('findNearestScrollContainer('));
+      assert.ok(billingListSrc.includes('layout="position"'));
+      assert.ok(billingListSrc.includes("phase: 'dropping'"));
+      assert.ok(billingListSrc.includes("activeDragRef.current.lastClientX - activeDragRef.current.offsetX"));
+
+      // Pure math verification: graduated edge-triggered auto-scroll
+      assert.equal(computeEdgeAutoScrollDelta(400, 100, 700, 88, 18), 0); // middle = no scroll
+      const mildUp = computeEdgeAutoScrollDelta(170, 100, 700, 88, 18); // near upper edge
+      const strongUp = computeEdgeAutoScrollDelta(104, 100, 700, 88, 18); // very close to upper edge
+      assert.ok(mildUp < 0);
+      assert.ok(strongUp < mildUp); // accelerates smoothly closer to edge
+      const mildDown = computeEdgeAutoScrollDelta(630, 100, 700, 88, 18);
+      const strongDown = computeEdgeAutoScrollDelta(696, 100, 700, 88, 18);
+      assert.ok(mildDown > 0);
+      assert.ok(strongDown > mildDown);
+
+      // Pure math verification: 2D grid slots with hysteresis prevent oscillation/shuffling
+      const gridSlots = buildOrderedGridSlots([
+        // Row 1 (shuffled input order confirms reading-order sort)
+        { left: 112, right: 212, top: 0, bottom: 90 },   // slot 1
+        { left: 0, right: 100, top: 0, bottom: 90 },     // slot 0
+        { left: 224, right: 324, top: 0, bottom: 90 },   // slot 2
+        // Row 2
+        { left: 0, right: 100, top: 102, bottom: 192 },  // slot 3
+        { left: 112, right: 212, top: 102, bottom: 192 },// slot 4
+        { left: 224, right: 324, top: 102, bottom: 192 },// slot 5
+      ]);
+      assert.deepEqual(gridSlots.map((s) => s.left), [0, 112, 224, 0, 112, 224]);
+      // 1. Pausing over current slot stays put
+      assert.equal(resolveStableGridTargetIndex(50, 45, 0, gridSlots), 0);
+      // 2. Slight boundary jitter around the seam between slot 0 & slot 1 does NOT oscillate
+      assert.equal(resolveStableGridTargetIndex(105, 45, 0, gridSlots), 0);
+      assert.equal(resolveStableGridTargetIndex(118, 45, 0, gridSlots), 0);
+      // 3. Deliberately crossing into slot 1's inner activation zone moves horizontally to 1
+      assert.equal(resolveStableGridTargetIndex(162, 45, 0, gridSlots), 1);
+      // 4. Pausing at that exact point AFTER moving to slot 1 stays rock-solid at 1 (no swap-back!)
+      assert.equal(resolveStableGridTargetIndex(162, 45, 1, gridSlots), 1);
+      // 5. Small jitter back across the left edge of slot 1 does NOT bounce back to 0
+      assert.equal(resolveStableGridTargetIndex(108, 45, 1, gridSlots), 1);
+      assert.equal(resolveStableGridTargetIndex(96, 45, 1, gridSlots), 1);
+      // 6. Vertical multi-row move from row 1 col 1 (index 1) to row 2 col 2 (index 5)
+      assert.equal(resolveStableGridTargetIndex(274, 147, 1, gridSlots), 5);
+      // 7. Dragging above top clamps to start (0); below bottom clamps to end (5)
+      assert.equal(resolveStableGridTargetIndex(160, -40, 4, gridSlots), 0);
+      assert.equal(resolveStableGridTargetIndex(10, 260, 1, gridSlots), 5);
+      // 8. Scroll offset simulation: same finger Y with shifted gridRect.top yields localY += scrollDelta
+      assert.equal(resolveStableGridTargetIndex(50, 147, 0, gridSlots), 3);
+
+      // Pure math verification: live drop target helper strictly respects Loose/Packed separation
+      const rects = [
+        { id: 'l1', type: 'loose' as const, rect: { left: 0, right: 100, top: 0, bottom: 100 } },
+        { id: 'l2', type: 'loose' as const, rect: { left: 112, right: 212, top: 0, bottom: 100 } },
+        { id: 'p1', type: 'packed' as const, rect: { left: 0, right: 100, top: 112, bottom: 212 } },
+      ];
+      assert.equal(resolveLiveDropTargetId(150, 50, 'l1', 'loose', rects), 'l2'); // direct hit same type
+      assert.equal(resolveLiveDropTargetId(106, 50, 'l1', 'loose', rects), 'l2'); // small gap same type
+      assert.equal(resolveLiveDropTargetId(50, 150, 'l1', 'loose', rects), null); // never crosses into packed
+      assert.equal(resolveLiveDropTargetId(50, 50, 'l1', 'loose', rects), null); // ignores self
+      assert.equal(resolveLiveDropTargetId(400, 400, 'l1', 'loose', rects), null); // ignores far outside
+
+      // Separate persistent Loose & Packed sorting behavior
+      const items: Product[] = [
+        { id: 'l1', name: 'Atta', type: 'loose', price: 140, costPrice: 120, stock: 20, lowLimit: 5 },
+        { id: 'l2', name: 'Chini', type: 'loose', price: 160, costPrice: 140, stock: 20, lowLimit: 5 },
+        { id: 'l3', name: 'Daal', type: 'loose', price: 320, costPrice: 280, stock: 10, lowLimit: 2 },
+        { id: 'p1', name: 'Biscuit', type: 'packed', price: 50, costPrice: 40, stock: 30, lowLimit: 5 },
+        { id: 'p2', name: 'Soap', type: 'packed', price: 120, costPrice: 100, stock: 15, lowLimit: 3 },
+        { id: 'p3', name: 'Tea', type: 'packed', price: 350, costPrice: 300, stock: 12, lowLimit: 2 },
+      ];
+      assert.equal(normalizePosSortMode('custom'), 'custom');
+      assert.equal(normalizePosSortMode('unknown'), 'best_selling');
+      assert.deepEqual(normalizeCustomProductOrder(null), { loose: [], packed: [] });
+
+      const customOrder = {
+        loose: ['l3', 'l1'], // l2 unlisted -> appended alphabetically after l3, l1
+        packed: ['p3', 'p2'], // p1 unlisted -> appended alphabetically after p3, p2
+      };
+      const customSorted = sortPosProducts(items, [], 'custom', customOrder);
+      assert.deepEqual(
+        customSorted.filter((p) => p.type === 'loose').map((p) => p.id),
+        ['l3', 'l1', 'l2']
+      );
+      assert.deepEqual(
+        customSorted.filter((p) => p.type === 'packed').map((p) => p.id),
+        ['p3', 'p2', 'p1']
+      );
+      // Reordering packed does NOT alter loose order
+      assert.deepEqual(moveProductIdInOrder(['p3', 'p2', 'p1'], 'p1', 'p3'), ['p1', 'p3', 'p2']);
+
+      // Persist & restore posSortMode='custom' and customProductOrder via normalizeKiranaState & SQLite sync
+      const customState = createEmptyStoreState();
+      customState.products = items;
+      customState.posSortMode = 'custom';
+      customState.customProductOrder = customOrder;
+      const validated = validateBackupData(customState);
+      assert.equal(validated.ok, true);
+      const normalized = normalizeKiranaState(customState);
+      assert.equal(normalized.posSortMode, 'custom');
+      assert.deepEqual(normalized.customProductOrder, customOrder);
+
+      const syncRes = await fetch(`${baseUrl}/api/sync`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Idempotency-Key': 'sync_custom_order_1' },
+        body: JSON.stringify({
+          shopName: 'Custom Order Store',
+          posSortMode: 'custom',
+          customProductOrder: customOrder,
+          products: normalized.products,
+          customers: [],
+          bills: [],
+        }),
+      });
+      assert.equal(syncRes.status, 200);
+      const syncMeta = await syncRes.json();
+      const restoreRes = await fetch(`${baseUrl}/api/store/restore`, {
+        headers: {
+          'X-Store-Id': syncMeta.storeId,
+          Authorization: `Bearer ${syncMeta.syncSecret}`,
+        },
+      });
+      assert.equal(restoreRes.status, 200);
+      const { restore } = await restoreRes.json();
+      assert.equal(restore.posSortMode, 'custom');
+      assert.deepEqual(restore.customProductOrder, customOrder);
+
+      // 3. Udhar customer selection popup reuses lower KhataCustomerList (no summary totals banner)
+      assert.ok(khataListSrc.includes('sortCustomersByLatestTransaction'));
+      assert.equal(khataListSrc.includes('Total Market Udhar'), false);
+      assert.ok(khataViewSrc.includes('<KhataCustomerList'));
+      assert.ok(cartPanelSrc.includes('<KhataCustomerList'));
+      assert.ok(cartPanelSrc.includes("paymentMode === 'Udhar' ?"));
+
+      // 4 & 5. Edit Invoice reuses BillingProductList with single shared posSortMode & customProductOrder
+      assert.equal(editInvoiceSrc.includes('Quick-add product from store catalog'), false);
+      assert.ok(editInvoiceSrc.includes('<BillingProductList'));
+      assert.ok(appSrc.includes('<BillingProductList'));
+      assert.ok(editInvoiceSrc.includes('sortMode={posSortMode}'));
+      assert.ok(editInvoiceSrc.includes('customProductOrder={customProductOrder}'));
+      assert.ok(appSrc.includes('posSortMode={posSortMode}'));
+      assert.ok(appSrc.includes('customProductOrder={customProductOrder}'));
+      assert.ok(appSrc.includes('onReorderCustomOrder={handleUpdateCustomProductOrder}'));
+      assert.ok(khataViewSrc.includes('onChangePosSortMode={onChangePosSortMode}'));
+      assert.ok(khataViewSrc.includes('onReorderCustomOrder={onReorderCustomOrder}'));
     });
 
     console.log(`\nAll ${passed} KhataPOS automated tests passed!`);

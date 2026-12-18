@@ -4,11 +4,20 @@ import {
   History,
   Plus,
   Save,
+  ShoppingBag,
   Trash2,
   X,
 } from 'lucide-react';
-import type { Bill, Customer, LedgerEntry, Product } from '../types';
+import type {
+  Bill,
+  Customer,
+  CustomProductOrder,
+  LedgerEntry,
+  PosSortMode,
+  Product,
+} from '../types';
 import { computeCustomerAccounting, formatBalanceSummary, roundCurrency } from '../utils/ledgerAccounting';
+import { BillingProductList } from './BillingProductList';
 import {
   INVOICE_UNIT_OPTIONS,
   buildEditableInvoiceLines,
@@ -24,6 +33,12 @@ interface EditInvoiceModalProps {
   entry: LedgerEntry;
   bill: Bill | null;
   products: Product[];
+  bills: Bill[];
+  posSortMode: PosSortMode;
+  customProductOrder?: CustomProductOrder;
+  onChangePosSortMode: (mode: PosSortMode) => void;
+  onReorderCustomOrder: (nextOrder: CustomProductOrder) => void;
+  compact?: boolean;
   onClose: () => void;
   onSave: (params: {
     customerId: string;
@@ -48,6 +63,12 @@ export const EditInvoiceModal: React.FC<EditInvoiceModalProps> = ({
   entry,
   bill,
   products,
+  bills,
+  posSortMode,
+  customProductOrder,
+  onChangePosSortMode,
+  onReorderCustomOrder,
+  compact = false,
   onClose,
   onSave,
   onNotify,
@@ -57,7 +78,9 @@ export const EditInvoiceModal: React.FC<EditInvoiceModalProps> = ({
   );
   const [dateDraft, setDateDraft] = useState(() => formatIsoToDatetimeLocal(entry.date));
   const [noteDraft, setNoteDraft] = useState(() => entry.note || '');
-  const [selectedCatalogId, setSelectedCatalogId] = useState<string>('');
+  const [catalogPickerOpen, setCatalogPickerOpen] = useState(false);
+  const [catalogSearch, setCatalogSearch] = useState('');
+  const [catalogFilter, setCatalogFilter] = useState<'all' | 'loose' | 'packed'>('all');
   const [saving, setSaving] = useState(false);
 
   const previousTotal = roundCurrency(entry.amount);
@@ -118,10 +141,17 @@ export const EditInvoiceModal: React.FC<EditInvoiceModalProps> = ({
     });
   };
 
-  const handleAddFromCatalog = () => {
-    if (!selectedCatalogId) return;
-    const prod = products.find((p) => p.id === selectedCatalogId);
-    if (!prod) return;
+  const addedCounts = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const line of lines) {
+      if (!line.productId) continue;
+      const isLoose = line.type === 'loose';
+      counts[line.productId] = (counts[line.productId] || 0) + (isLoose ? 1 : Number(line.qty) || 1);
+    }
+    return counts;
+  }, [lines]);
+
+  const handleAddProductFromList = (prod: Product) => {
     const defaultUnit = prod.type === 'loose' ? 'kg' : 'pc';
     setLines((prev) => [
       ...prev,
@@ -136,7 +166,8 @@ export const EditInvoiceModal: React.FC<EditInvoiceModalProps> = ({
         costPrice: roundCurrency(prod.costPrice),
       },
     ]);
-    setSelectedCatalogId('');
+    if (catalogSearch) setCatalogSearch('');
+    onNotify(`Added ${prod.name}`);
   };
 
   const handleAddCustomLine = () => {
@@ -285,30 +316,20 @@ export const EditInvoiceModal: React.FC<EditInvoiceModalProps> = ({
             </div>
 
             {products.length > 0 && (
-              <div className="flex items-center gap-2 p-2.5 khata-surface-muted border border-slate-200 dark:border-[#273545] rounded-xl">
-                <select
-                  aria-label="Select store product to add to invoice"
-                  value={selectedCatalogId}
-                  onChange={(e) => setSelectedCatalogId(e.target.value)}
-                  className="flex-1 min-h-[38px] px-2.5 py-1.5 bg-white dark:bg-[#131b24] border border-slate-200 dark:border-[#273545] rounded-lg text-xs font-medium text-slate-800 dark:text-slate-100 khata-focus"
-                >
-                  <option value="">Quick-add product from store catalog...</option>
-                  {products.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name} — Rs. {p.price}{p.type === 'loose' ? '/kg' : '/pc'}
-                    </option>
-                  ))}
-                </select>
-                <button
-                  type="button"
-                  disabled={!selectedCatalogId}
-                  onClick={handleAddFromCatalog}
-                  className="min-h-[38px] px-3 py-1.5 khata-btn-primary disabled:opacity-40 text-white text-xs font-bold rounded-lg inline-flex items-center gap-1 shrink-0 transition-colors"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>Add</span>
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={() => setCatalogPickerOpen(true)}
+                className="w-full min-h-[42px] px-3 py-2 khata-surface-muted border border-slate-200 dark:border-[#273545] hover:border-[var(--khata-accent)] rounded-xl text-xs font-semibold text-slate-800 dark:text-slate-100 flex items-center justify-between gap-2 transition-colors"
+              >
+                <span className="inline-flex items-center gap-2 min-w-0 truncate">
+                  <ShoppingBag className="w-4 h-4 khata-text-accent shrink-0" />
+                  <span className="truncate">Add Product from Billing List ({products.length})</span>
+                </span>
+                <span className="px-2 py-0.5 rounded-lg khata-btn-primary text-white text-[11px] font-bold shrink-0 inline-flex items-center gap-1">
+                  <Plus className="w-3 h-3" />
+                  <span>Browse</span>
+                </span>
+              </button>
             )}
 
             <div className="space-y-2.5">
@@ -531,6 +552,61 @@ export const EditInvoiceModal: React.FC<EditInvoiceModalProps> = ({
           </button>
         </div>
       </form>
+
+      {catalogPickerOpen && (
+        <div
+          className="fixed inset-0 z-[70] flex items-end sm:items-center justify-center bg-slate-950/65 dark:bg-slate-950/85 backdrop-blur-xs p-0 sm:p-4"
+          onClick={() => setCatalogPickerOpen(false)}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="edit-invoice-product-picker-title"
+        >
+          <div
+            className="w-full sm:max-w-3xl khata-card bg-white dark:bg-[#131b24] border border-slate-200 dark:border-[#273545] rounded-t-3xl sm:rounded-2xl shadow-2xl flex flex-col max-h-[88dvh] overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="p-4 sm:p-5 border-b border-slate-200 dark:border-[#273545] flex items-center justify-between gap-3 shrink-0">
+              <div className="min-w-0">
+                <h3
+                  id="edit-invoice-product-picker-title"
+                  className="text-base font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2"
+                >
+                  <ShoppingBag className="w-4 h-4 khata-text-accent" />
+                  <span>Add Products to Invoice</span>
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Tap any product card to add it to this invoice
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCatalogPickerOpen(false)}
+                className="min-h-[38px] px-3.5 py-1.5 khata-btn-primary text-white text-xs font-bold rounded-xl shrink-0 transition-colors"
+              >
+                Done
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-4 sm:p-5">
+              <BillingProductList
+                products={products}
+                bills={bills}
+                sortMode={posSortMode}
+                customProductOrder={customProductOrder}
+                onChangeSortMode={onChangePosSortMode}
+                onReorderCustomOrder={onReorderCustomOrder}
+                onSelectProduct={handleAddProductFromList}
+                addedCounts={addedCounts}
+                search={catalogSearch}
+                onSearchChange={setCatalogSearch}
+                filter={catalogFilter}
+                onFilterChange={setCatalogFilter}
+                compact={compact}
+              />
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

@@ -1,6 +1,7 @@
 import type { KiranaAppState, ProfitPeriodRecord, StockLot } from '../types.ts';
 import { computeLedgerAccounting, roundCurrency, roundWeightKg } from '../utils/ledgerAccounting.ts';
 import { ensureProfitPeriods, reconcileOpeningStockLots } from '../utils/profitAndLots.ts';
+import { normalizeCustomProductOrder, normalizePosSortMode } from '../utils/recordsMetrics.ts';
 
 export const STORAGE_KEY = 'khatapos_live_v2';
 export const LEGACY_STORAGE_KEY = 'kirana_pos_prototype_v1';
@@ -23,6 +24,7 @@ export function createEmptyStoreState(): KiranaAppState {
     colorTheme: 'default',
     showPopupCalculator: true,
     posSortMode: 'best_selling',
+    customProductOrder: { loose: [], packed: [] },
     security: {
       pinHash: null,
       biometricEnabled: false,
@@ -277,7 +279,8 @@ export function normalizeKiranaState(
         ? raw.colorTheme
         : 'default',
     showPopupCalculator: raw.showPopupCalculator !== false,
-    posSortMode: raw.posSortMode === 'alphabetical' ? 'alphabetical' : 'best_selling',
+    posSortMode: normalizePosSortMode(raw.posSortMode),
+    customProductOrder: normalizeCustomProductOrder(raw.customProductOrder),
     security: {
       pinHash: typeof rawSec.pinHash === 'string' ? rawSec.pinHash : null,
       biometricEnabled: Boolean(rawSec.biometricEnabled),

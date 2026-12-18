@@ -1,6 +1,5 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
-  Search,
   UserPlus,
   X,
   ArrowLeft,
@@ -8,7 +7,6 @@ import {
   MessageSquare,
   Eye,
   Plus,
-  ChevronRight,
   ChevronDown,
   ChevronUp,
   Trash2,
@@ -27,16 +25,23 @@ import {
   Image as ImageIcon,
   Pencil,
 } from 'lucide-react';
-import { Bill, Customer, LedgerAttachment, LedgerEntry, Product, SharingPreference } from '../types';
+import {
+  Bill,
+  Customer,
+  CustomProductOrder,
+  LedgerAttachment,
+  LedgerEntry,
+  PosSortMode,
+  Product,
+  SharingPreference,
+} from '../types';
 import { formatDate, formatWaPhone, isValidPhone } from '../data/defaultData';
 import {
   buildCustomerShareMessage,
   computeCustomerAccounting,
   formatPlainRupees,
-  getCustomerLatestTransactionInfo,
   getTotalCustomerAdvanceCredit,
   getTotalMarketUdhar,
-  sortCustomersByLatestTransaction,
   type ComputedLedgerEntry,
   type LedgerEntryUpdateInput,
 } from '../utils/ledgerAccounting';
@@ -44,6 +49,7 @@ import type { EditableInvoiceLine } from '../utils/invoiceEditor';
 import type { CompressedUploadResult } from '../utils/attachmentStorage';
 import { DeleteWarningModal } from './DeleteWarningModal';
 import { EditInvoiceModal } from './EditInvoiceModal';
+import { KhataCustomerList } from './KhataCustomerList';
 import { ManualUdharModal } from './ManualUdharModal';
 
 interface KhataViewProps {
@@ -51,6 +57,10 @@ interface KhataViewProps {
   customers: Customer[];
   products: Product[];
   bills: Bill[];
+  posSortMode: PosSortMode;
+  customProductOrder?: CustomProductOrder;
+  onChangePosSortMode: (mode: PosSortMode) => void;
+  onReorderCustomOrder: (nextOrder: CustomProductOrder) => void;
   sharingPreference: SharingPreference;
   customShareTemplate: string;
   offline: boolean;
@@ -122,6 +132,10 @@ export const KhataView: React.FC<KhataViewProps> = ({
   customers,
   products,
   bills,
+  posSortMode,
+  customProductOrder,
+  onChangePosSortMode,
+  onReorderCustomOrder,
   sharingPreference,
   customShareTemplate,
   offline,
@@ -149,7 +163,6 @@ export const KhataView: React.FC<KhataViewProps> = ({
 }) => {
   const displayShop = shopName.trim() || 'KhataPOS';
   const [search, setSearch] = useState('');
-  const searchInputRef = useRef<HTMLInputElement | null>(null);
   const [activeCustomerId, setActiveCustomerId] = useState<string | null>(null);
   const [subview, setSubview] = useState<DetailSubview>('ledger');
 
@@ -179,14 +192,6 @@ export const KhataView: React.FC<KhataViewProps> = ({
 
   const totalUdhar = getTotalMarketUdhar(customers);
   const totalAdvanceCredit = getTotalCustomerAdvanceCredit(customers);
-
-  const filtered = sortCustomersByLatestTransaction(
-    customers.filter(
-      (c) =>
-        c.name.toLowerCase().includes(search.toLowerCase()) ||
-        c.phone.includes(search)
-    )
-  );
 
   const activeCustomer = customers.find((c) => c.id === activeCustomerId) || null;
   const activeAccounting = activeCustomer ? computeCustomerAccounting(activeCustomer) : null;
@@ -380,12 +385,6 @@ export const KhataView: React.FC<KhataViewProps> = ({
     return 'text-slate-600 dark:text-slate-300';
   };
 
-  const khataListBalanceToneClass = (status: 'CREDIT' | 'DEBIT' | 'ZERO') => {
-    if (status === 'CREDIT') return 'text-[#43B879]';
-    if (status === 'DEBIT') return 'text-[#D94350]';
-    return 'text-slate-600 dark:text-slate-300';
-  };
-
   return (
     <div className={compact ? 'space-y-3' : 'space-y-4'}>
       <div className={`bg-[#FEF1F2] dark:bg-[#D94350]/15 rounded-2xl flex items-center justify-between gap-3 sm:gap-4 shadow-xs ${compact ? 'p-3.5' : 'p-5'}`}>
@@ -429,78 +428,13 @@ export const KhataView: React.FC<KhataViewProps> = ({
           </button>
         </div>
       ) : (
-        <>
-          <div className="relative">
-            <Search className="w-4 h-4 text-slate-400 dark:text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              ref={searchInputRef}
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search customer name or phone..."
-              className={`w-full pl-10 pr-10 bg-white dark:bg-[#192330] border border-slate-200 dark:border-[#273545] rounded-xl text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 khata-focus ${
-                compact ? 'min-h-[40px] py-2' : 'min-h-[44px] py-2.5'
-              }`}
-            />
-            {search.length > 0 && (
-              <button
-                type="button"
-                aria-label="Clear search"
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => {
-                  setSearch('');
-                  searchInputRef.current?.focus();
-                }}
-                className="absolute right-2 top-1/2 -translate-y-1/2 w-8 h-8 flex items-center justify-center rounded-lg text-slate-400 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-[#243242] transition-colors"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            )}
-          </div>
-
-          {filtered.length === 0 ? (
-            <div className="khata-card bg-white dark:bg-[#131b24] border border-slate-200 dark:border-[#273545] rounded-2xl p-8 text-center text-sm text-slate-500 dark:text-slate-400">
-              No customers matched "{search}".
-            </div>
-          ) : (
-            <div className={`grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 ${compact ? 'gap-2' : 'gap-3'}`}>
-              {filtered.map((c) => {
-                const acc = computeCustomerAccounting(c);
-                const { latestDateIso } = getCustomerLatestTransactionInfo(c);
-                return (
-                  <button
-                    key={c.id}
-                    type="button"
-                    onClick={() => openDetail(c)}
-                    className={`w-full text-left khata-card-interactive bg-white dark:bg-[#131b24] border border-slate-200 dark:border-[#273545] rounded-2xl flex items-center justify-between gap-3 transition-all active:scale-[0.99] ${
-                      compact ? 'px-3 py-2.5' : 'p-4'
-                    }`}
-                  >
-                    <div className="min-w-0">
-                      <div className="font-bold text-slate-900 dark:text-slate-100 truncate">{c.name}</div>
-                      <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums truncate">
-                        {c.phone ? c.phone : 'No phone added'} <span aria-hidden="true">·</span> {c.ledger.length} entries
-                      </div>
-                      <div className="text-[11px] text-slate-400 dark:text-slate-500 mt-0.5 tabular-nums truncate">
-                        {latestDateIso
-                          ? `Last tx: ${formatDate(latestDateIso) || latestDateIso.slice(0, 16)}`
-                          : 'No transactions yet'}
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-2 shrink-0">
-                      <div className="text-right">
-                        <div className={`text-lg font-extrabold tabular-nums ${khataListBalanceToneClass(acc.status)}`}>
-                          {formatPlainRupees(acc.netBalance)}
-                        </div>
-                      </div>
-                      <ChevronRight className="w-4 h-4 text-slate-400 dark:text-slate-500" />
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          )}
-        </>
+        <KhataCustomerList
+          customers={customers}
+          compact={compact}
+          search={search}
+          onSearchChange={setSearch}
+          onSelectCustomer={openDetail}
+        />
       )}
 
       {activeCustomer && activeAccounting && (
@@ -1498,6 +1432,12 @@ export const KhataView: React.FC<KhataViewProps> = ({
               : null
           }
           products={products}
+          bills={bills}
+          posSortMode={posSortMode}
+          customProductOrder={customProductOrder}
+          onChangePosSortMode={onChangePosSortMode}
+          onReorderCustomOrder={onReorderCustomOrder}
+          compact={compact}
           onClose={() => {
             onClearTransactionAuth?.();
             setEditingInvoiceEntry(null);

@@ -4,7 +4,6 @@ import {
   Users,
   Package,
   BarChart3,
-  Search,
   Wifi,
   WifiOff,
   RefreshCw,
@@ -12,7 +11,6 @@ import {
   ArrowRight,
   Settings,
   FileText,
-  ArrowUpDown,
   Lock,
 } from 'lucide-react';
 import { AnimatePresence } from 'motion/react';
@@ -25,6 +23,7 @@ import {
   BillItem,
   CartItem,
   Customer,
+  CustomProductOrder,
   KiranaAppState,
   LedgerAttachment,
   LedgerEntry,
@@ -126,7 +125,7 @@ import {
   type ProtectedTxAction,
   type VerifiedTxActionProof,
 } from './utils/security';
-import { sortPosProducts } from './utils/recordsMetrics';
+import { normalizeCustomProductOrder, normalizePosSortMode } from './utils/recordsMetrics';
 import {
   allocateFifoCostForLine,
   applyProductSaveToLots,
@@ -134,6 +133,7 @@ import {
   reconcileOpeningStockLots,
   startNewProfitPeriod,
 } from './utils/profitAndLots';
+import { BillingProductList } from './components/BillingProductList';
 import { LooseCalculatorModal } from './components/LooseCalculatorModal';
 import { CartPanel } from './components/CartPanel';
 import { ReceiptModal } from './components/ReceiptModal';
@@ -1843,6 +1843,16 @@ export default function App() {
     persistState({ ...stateRef.current, posSortMode }, true);
   };
 
+  const handleUpdateCustomProductOrder = (customProductOrder: CustomProductOrder) => {
+    persistState(
+      {
+        ...stateRef.current,
+        customProductOrder: normalizeCustomProductOrder(customProductOrder),
+      },
+      true
+    );
+  };
+
   const handleUpdateSecurity = (nextSecurity: SecuritySettings) => {
     const current = stateRef.current;
     const wasConfigured = isSecurityConfigured(current.security);
@@ -2075,14 +2085,16 @@ export default function App() {
   );
 
   /* ---------------- FILTERED & SORTED POS PRODUCTS ---------------- */
-  const posSortMode: PosSortMode =
-    state.posSortMode === 'alphabetical' ? 'alphabetical' : 'best_selling';
-  const sortedProducts = sortPosProducts(state.products, state.bills, posSortMode);
-  const filteredProducts = sortedProducts.filter((p) => {
-    const matchFilter = posFilter === 'all' || p.type === posFilter;
-    const matchSearch = p.name.toLowerCase().includes(posSearch.toLowerCase());
-    return matchFilter && matchSearch;
-  });
+  const posSortMode: PosSortMode = normalizePosSortMode(state.posSortMode);
+  const customProductOrder: CustomProductOrder = normalizeCustomProductOrder(
+    state.customProductOrder
+  );
+  const billingAddedCounts: Record<string, number> = {};
+  for (const c of cart) {
+    const isLoose = c.type === 'loose';
+    billingAddedCounts[c.productId] =
+      (billingAddedCounts[c.productId] || 0) + (isLoose ? 1 : c.qty);
+  }
 
   const cartTotal = cart.reduce((sum, item) => sum + item.total, 0);
   const receiptCustomer = activeReceipt?.customerId
@@ -2260,93 +2272,24 @@ export default function App() {
         {activeTab === 'pos' && (
           <div className="lg:grid lg:grid-cols-12 lg:gap-6 lg:items-start">
             {/* Product Catalog Column */}
-            <div className={`lg:col-span-8 ${isCompact ? 'space-y-2.5' : 'space-y-4'}`}>
-              <div className={`flex flex-col sm:flex-row sm:items-center ${isCompact ? 'gap-2' : 'gap-3'}`}>
-                <div className="relative flex-1">
-                  <Search className="w-4 h-4 text-slate-400 dark:text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  <input
-                    ref={posSearchInputRef}
-                    type="text"
-                    value={posSearch}
-                    onChange={(e) => setPosSearch(e.target.value)}
-                    placeholder="Search items (Chini, Atta, Oil...)"
-                    className={`w-full pl-10 pr-10 bg-white dark:bg-[#192330] border border-slate-200 dark:border-[#273545] rounded-xl text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 khata-focus shadow-2xs ${
-                      isCompact ? 'min-h-[40px] py-2' : 'min-h-[44px] py-2.5'
-                    }`}
-                  />
-                  {posSearch.length > 0 && (
-                    <button
-                      type="button"
-                      aria-label="Clear search"
-                      onMouseDown={(e) => e.preventDefault()}
-                      onClick={() => {
-                        setPosSearch('');
-                        posSearchInputRef.current?.focus();
-                      }}
-                      className="absolute right-2 top-1/2 -translate-y-1/2 w-8 h-8 flex items-center justify-center rounded-lg text-slate-400 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-[#243242] transition-colors"
-                    >
-                      <X className="w-4 h-4" />
-                    </button>
-                  )}
-                </div>
-
-                <div className="flex items-center gap-1 p-1 khata-surface-muted border rounded-xl shrink-0">
-                  {(
-                    [
-                      { id: 'all', label: `All (${state.products.length})` },
-                      { id: 'loose', label: 'Loose / Khula' },
-                      { id: 'packed', label: 'Packed' },
-                    ] as { id: 'all' | 'loose' | 'packed'; label: string }[]
-                  ).map((tab) => (
-                    <button
-                      key={tab.id}
-                      type="button"
-                      onClick={() => setPosFilter(tab.id)}
-                      className={`min-h-[36px] px-3 py-1.5 text-xs font-semibold rounded-lg transition-all whitespace-nowrap ${
-                        posFilter === tab.id
-                          ? 'khata-tab-active'
-                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
-                      }`}
-                    >
-                      {tab.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {state.products.length > 0 && (
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="inline-flex items-center gap-1 p-1 khata-card dark:bg-[#131b24] border border-slate-200 dark:border-[#273545] rounded-xl">
-                    <span className="px-2 text-[11px] font-semibold text-slate-500 dark:text-slate-400 flex items-center gap-1">
-                      <ArrowUpDown className="w-3 h-3" />
-                      <span>Sort:</span>
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => handleUpdatePosSortMode('best_selling')}
-                      aria-pressed={posSortMode === 'best_selling'}
-                      className={`min-h-[30px] px-2.5 py-1 text-xs font-semibold rounded-lg transition-all ${
-                        posSortMode === 'best_selling'
-                          ? 'khata-tab-active'
-                          : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#192330]'
-                      }`}
-                    >
-                      Best Selling
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleUpdatePosSortMode('alphabetical')}
-                      aria-pressed={posSortMode === 'alphabetical'}
-                      className={`min-h-[30px] px-2.5 py-1 text-xs font-semibold rounded-lg transition-all ${
-                        posSortMode === 'alphabetical'
-                          ? 'khata-tab-active'
-                          : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#192330]'
-                      }`}
-                    >
-                      A–Z
-                    </button>
-                  </div>
-
+            <div className="lg:col-span-8">
+              <BillingProductList
+                products={state.products}
+                bills={state.bills}
+                sortMode={posSortMode}
+                customProductOrder={customProductOrder}
+                onChangeSortMode={handleUpdatePosSortMode}
+                onReorderCustomOrder={handleUpdateCustomProductOrder}
+                onSelectProduct={handleProductTap}
+                addedCounts={billingAddedCounts}
+                search={posSearch}
+                onSearchChange={setPosSearch}
+                filter={posFilter}
+                onFilterChange={setPosFilter}
+                compact={isCompact}
+                searchInputRef={posSearchInputRef}
+                onOpenStock={() => handleSelectNavTab('stock')}
+                headerExtraAction={
                   <button
                     type="button"
                     onClick={() => setRateListOpen(true)}
@@ -2355,90 +2298,8 @@ export default function App() {
                     <FileText className="w-3.5 h-3.5 khata-text-accent" />
                     <span>Rate List PDF</span>
                   </button>
-                </div>
-              )}
-
-              {state.products.length === 0 ? (
-                <div className="khata-card dark:bg-[#131b24] border border-slate-200 dark:border-[#273545] rounded-2xl p-8 sm:p-10 text-center">
-                  <div className="w-12 h-12 rounded-2xl khata-badge-accent border flex items-center justify-center mx-auto mb-3">
-                    <Package className="w-6 h-6" />
-                  </div>
-                  <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">Your Store is Ready</h3>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 max-w-xs mx-auto">
-                    Add your own products in Stock (Per KG or Per Item) to start billing customers immediately.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => handleSelectNavTab('stock')}
-                    className="mt-4 min-h-[44px] px-5 py-2.5 khata-btn-primary text-white text-sm font-semibold rounded-xl inline-flex items-center gap-2 transition-all"
-                  >
-                    <span>Add Products in Stock</span>
-                    <ArrowRight className="w-4 h-4" />
-                  </button>
-                </div>
-              ) : filteredProducts.length === 0 ? (
-                <div className="khata-card dark:bg-[#131b24] border border-slate-200 dark:border-[#273545] rounded-2xl p-10 text-center text-sm text-slate-500 dark:text-slate-400">
-                  No items found matching "{posSearch}".
-                </div>
-              ) : (
-                <div className={`grid grid-cols-2 sm:grid-cols-3 ${isCompact ? 'gap-2' : 'gap-3'}`}>
-                  {filteredProducts.map((p) => {
-                    const isLoose = p.type === 'loose';
-                    const isLow = p.stock <= p.lowLimit;
-                    const inCartCount = cart
-                      .filter((c) => c.productId === p.id)
-                      .reduce((s, c) => s + (isLoose ? 1 : c.qty), 0);
-
-                    return (
-                      <button
-                        key={p.id}
-                        type="button"
-                        onClick={() => handleProductTap(p)}
-                        className={`text-left khata-card-interactive dark:bg-[#131b24] border border-slate-200 dark:border-[#273545] rounded-2xl flex flex-col justify-between active:scale-[0.98] ${
-                          isCompact ? 'px-3 py-2.5 gap-1.5' : 'p-3.5 sm:p-4 gap-3'
-                        }`}
-                      >
-                        <div>
-                          <div className="flex items-center justify-between gap-2 text-[11px] font-semibold mb-1">
-                            <span
-                              className={`px-2 py-0.5 rounded-md ${
-                                isLoose
-                                  ? 'bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300'
-                                  : 'bg-indigo-50 dark:bg-indigo-500/15 text-indigo-700 dark:text-indigo-300'
-                              }`}
-                            >
-                              {isLoose ? 'Loose / KG' : 'Packed'}
-                            </span>
-                            {inCartCount > 0 && (
-                              <span className="khata-text-accent font-bold tabular-nums">
-                                {isLoose ? `${inCartCount}× in bill` : `${inCartCount} in bill`}
-                              </span>
-                            )}
-                          </div>
-                          <div className="text-sm font-bold text-slate-900 dark:text-slate-100 leading-snug">
-                            {p.name}
-                          </div>
-                        </div>
-
-                        <div>
-                          <div className="text-base font-extrabold khata-text-accent tabular-nums">
-                            Rs. {p.price}
-                            {isLoose ? '/kg' : ''}
-                          </div>
-                          <div
-                            className={`text-[11px] mt-0.5 tabular-nums ${
-                              isLow ? 'text-rose-600 dark:text-rose-400 font-semibold' : 'text-slate-500 dark:text-slate-400'
-                            }`}
-                          >
-                            Stock: {isLoose ? formatWeight(p.stock) : `${p.stock} pcs`}
-                            {isLow ? ' · Low' : ''}
-                          </div>
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
+                }
+              />
             </div>
 
             {/* Desktop Docked Live Bill Panel */}
@@ -2473,6 +2334,10 @@ export default function App() {
             customers={state.customers}
             products={state.products}
             bills={state.bills}
+            posSortMode={posSortMode}
+            customProductOrder={customProductOrder}
+            onChangePosSortMode={handleUpdatePosSortMode}
+            onReorderCustomOrder={handleUpdateCustomProductOrder}
             sharingPreference={state.sharingPreference || 'whatsapp'}
             customShareTemplate={state.customShareTemplate || ''}
             offline={offline}

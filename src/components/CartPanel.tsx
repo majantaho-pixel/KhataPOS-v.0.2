@@ -1,7 +1,8 @@
-import React from 'react';
-import { Trash2, Plus, Minus, UserPlus, ReceiptText, ShoppingBag } from 'lucide-react';
+import React, { useState } from 'react';
+import { Trash2, Plus, Minus, UserPlus, ReceiptText, ShoppingBag, ChevronDown, X } from 'lucide-react';
 import { CartItem, Customer, PaymentMode } from '../types';
 import { computeCustomerAccounting, formatShareBalanceText } from '../utils/ledgerAccounting';
+import { KhataCustomerList } from './KhataCustomerList';
 
 interface CartPanelProps {
   cart: CartItem[];
@@ -38,11 +39,14 @@ export const CartPanel: React.FC<CartPanelProps> = ({
   isSubmittingBill = false,
   compact = false,
 }) => {
+  const [customerPickerOpen, setCustomerPickerOpen] = useState(false);
   const grandTotal = cart.reduce((sum, item) => sum + item.total, 0);
   const parsedPartial = Number(partialPaidInput || 0);
   const cleanPartial = Number.isFinite(parsedPartial) && parsedPartial > 0 ? Math.round(parsedPartial) : 0;
   const partialExceedsTotal = paymentMode === 'Udhar' && cleanPartial > grandTotal;
   const remainingUdhar = Math.max(0, grandTotal - cleanPartial);
+  const selectedCustomer = customers.find((c) => c.id === selectedCustomerId) || null;
+  const selectedCustomerAcc = selectedCustomer ? computeCustomerAccounting(selectedCustomer) : null;
 
   if (cart.length === 0) {
     return (
@@ -202,18 +206,28 @@ export const CartPanel: React.FC<CartPanelProps> = ({
               ? 'No customers yet — tap New Customer above to add one.'
               : 'Walk-in Customer (add customers anytime to attach receipts to their Khata).'}
           </p>
+        ) : paymentMode === 'Udhar' ? (
+          <button
+            id="khata-customer-select"
+            type="button"
+            onClick={() => setCustomerPickerOpen(true)}
+            className="w-full min-h-[42px] px-3 py-2 text-sm font-medium bg-white dark:bg-[#131b24] text-slate-900 dark:text-slate-100 border border-rose-200 dark:border-rose-500/40 rounded-xl focus:outline-none focus:ring-2 focus:ring-rose-500 flex items-center justify-between gap-2 text-left transition-colors hover:bg-rose-50/40 dark:hover:bg-[#192330]"
+          >
+            <span className="truncate">
+              {selectedCustomer && selectedCustomerAcc
+                ? `${selectedCustomer.name} (${formatShareBalanceText(selectedCustomerAcc.netBalance)})`
+                : 'Select Khata customer...'}
+            </span>
+            <ChevronDown className="w-4 h-4 text-rose-500 dark:text-rose-400 shrink-0" />
+          </button>
         ) : (
           <select
             id="khata-customer-select"
             value={selectedCustomerId}
             onChange={(e) => onCustomerChange(e.target.value)}
-            className={`w-full min-h-[42px] px-3 py-2 text-sm font-medium bg-white dark:bg-[#131b24] text-slate-900 dark:text-slate-100 border rounded-xl focus:outline-none ${
-              paymentMode === 'Udhar'
-                ? 'border-rose-200 dark:border-rose-500/40 focus:ring-2 focus:ring-rose-500'
-                : 'border-slate-200 dark:border-[#273545] khata-focus'
-            }`}
+            className="w-full min-h-[42px] px-3 py-2 text-sm font-medium bg-white dark:bg-[#131b24] text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-[#273545] rounded-xl focus:outline-none khata-focus"
           >
-            {paymentMode !== 'Udhar' && <option value="">Walk-in Customer (Cash Sale)</option>}
+            <option value="">Walk-in Customer (Cash Sale)</option>
             {customers.map((c) => {
               const acc = computeCustomerAccounting(c);
               return (
@@ -271,6 +285,69 @@ export const CartPanel: React.FC<CartPanelProps> = ({
           {isSubmittingBill ? 'Saving Bill & Receipt...' : 'Save Bill & Generate Receipt'}
         </span>
       </button>
+
+      {customerPickerOpen && paymentMode === 'Udhar' && (
+        <div
+          className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-slate-950/80 backdrop-blur-xs p-0 sm:p-4"
+          onClick={() => setCustomerPickerOpen(false)}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="udhar-customer-picker-title"
+        >
+          <div
+            className="w-full sm:max-w-lg khata-card bg-white dark:bg-[#131b24] border border-slate-200 dark:border-[#273545] rounded-t-3xl sm:rounded-2xl shadow-2xl flex flex-col max-h-[85dvh] overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="p-4 sm:p-5 border-b border-slate-200 dark:border-[#273545] flex items-center justify-between gap-3 shrink-0">
+              <div className="min-w-0">
+                <h3
+                  id="udhar-customer-picker-title"
+                  className="text-base font-bold text-slate-900 dark:text-slate-100"
+                >
+                  Select Khata Customer
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Choose a customer to record this Udhar bill
+                </p>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCustomerPickerOpen(false);
+                    onOpenNewCustomer();
+                  }}
+                  className="min-h-[36px] px-2.5 py-1 khata-btn-soft text-xs font-semibold rounded-lg inline-flex items-center gap-1 transition-colors"
+                >
+                  <UserPlus className="w-3.5 h-3.5" />
+                  <span>New</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCustomerPickerOpen(false)}
+                  aria-label="Close customer selector"
+                  className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-full text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-[#192330]"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+            </div>
+
+            <div className={`flex-1 overflow-y-auto p-4 sm:p-5 ${compact ? 'space-y-2.5' : 'space-y-3'}`}>
+              <KhataCustomerList
+                customers={customers}
+                compact={compact}
+                selectedCustomerId={selectedCustomerId}
+                gridClassName={`grid grid-cols-1 ${compact ? 'gap-2' : 'gap-2.5'}`}
+                onSelectCustomer={(customer) => {
+                  onCustomerChange(customer.id);
+                  setCustomerPickerOpen(false);
+                }}
+              />
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

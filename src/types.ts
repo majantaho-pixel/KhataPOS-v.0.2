@@ -106,7 +106,12 @@ export interface Customer {
 
 export type PaymentMode = 'Cash' | 'Online' | 'Udhar';
 
-export type PosSortMode = 'best_selling' | 'alphabetical';
+export type PosSortMode = 'best_selling' | 'alphabetical' | 'custom';
+
+export interface CustomProductOrder {
+  loose: string[];
+  packed: string[];
+}
 
 export interface BillItemLotAllocation {
   lotId: string;
@@ -217,6 +222,7 @@ export interface KiranaAppState {
   colorTheme?: AppColorTheme;
   showPopupCalculator?: boolean;
   posSortMode?: PosSortMode;
+  customProductOrder?: CustomProductOrder;
   security?: SecuritySettings;
   products: Product[];
   deletedProductIds?: string[];

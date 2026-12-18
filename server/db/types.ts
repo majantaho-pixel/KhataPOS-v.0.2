@@ -1,6 +1,7 @@
 import type {
   Bill,
   Customer,
+  CustomProductOrder,
   LedgerAttachment,
   OwnerAccountProfile,
   OwnerDeviceInfo,
@@ -30,6 +31,7 @@ export interface SyncStorePayload {
   sharingPreference?: SharingPreference;
   customShareTemplate?: string;
   posSortMode?: PosSortMode;
+  customProductOrder?: CustomProductOrder;
   products?: Product[];
   deletedProductIds?: string[];
   stockLots?: StockLot[];
@@ -54,6 +56,7 @@ export interface FullStoreRestorePayload {
   sharingPreference: SharingPreference;
   customShareTemplate: string;
   posSortMode?: PosSortMode;
+  customProductOrder?: CustomProductOrder;
   lastSync: string;
   products: Product[];
   deletedProductIds: string[];
@@ -119,6 +122,7 @@ export interface StoreMigrationDump {
       profitPeriods?: ProfitPeriodRecord[];
       activeProfitPeriodId?: string;
       posSortMode?: PosSortMode;
+      customProductOrder?: CustomProductOrder;
     };
     updatedAt: string;
   };

@@ -1,4 +1,4 @@
-import type { Bill, Customer, PosSortMode, Product } from '../types.ts';
+import type { Bill, Customer, CustomProductOrder, PosSortMode, Product } from '../types.ts';
 import { getTotalMarketUdhar, roundCurrency } from './ledgerAccounting.ts';
 import {
   getPakistanDateRangeBounds,
@@ -183,22 +183,96 @@ export function computeProductBillFrequency(
   return counts;
 }
 
+export function normalizePosSortMode(raw: unknown): PosSortMode {
+  if (raw === 'alphabetical' || raw === 'custom' || raw === 'best_selling') {
+    return raw;
+  }
+  return 'best_selling';
+}
+
+function cleanOrderIds(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const item of raw) {
+    if (typeof item !== 'string') continue;
+    const trimmed = item.trim();
+    if (!trimmed || seen.has(trimmed)) continue;
+    seen.add(trimmed);
+    result.push(trimmed);
+  }
+  return result;
+}
+
+export function normalizeCustomProductOrder(raw: unknown): CustomProductOrder {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return { loose: [], packed: [] };
+  }
+  const obj = raw as Record<string, unknown>;
+  return {
+    loose: cleanOrderIds(obj.loose),
+    packed: cleanOrderIds(obj.packed),
+  };
+}
+
+export function moveProductIdInOrder(
+  currentOrderedIds: string[],
+  draggedId: string,
+  targetId: string
+): string[] {
+  const fromIdx = currentOrderedIds.indexOf(draggedId);
+  const toIdx = currentOrderedIds.indexOf(targetId);
+  if (fromIdx === -1 || toIdx === -1 || fromIdx === toIdx) {
+    return currentOrderedIds;
+  }
+  const next = [...currentOrderedIds];
+  const [moved] = next.splice(fromIdx, 1);
+  next.splice(toIdx, 0, moved);
+  return next;
+}
+
+function compareAlphabetical(a: Product, b: Product): number {
+  const nameCmp = a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
+  if (nameCmp !== 0) return nameCmp;
+  return a.id.localeCompare(b.id);
+}
+
 /**
  * Sorts active POS products cleanly without mutating the source array:
  * - 'best_selling': distinct completed bill frequency desc, then A-Z, then id.
  * - 'alphabetical': product name A-Z, then id.
+ * - 'custom': separate user-defined orders for 'loose' and 'packed' products;
+ *   unlisted/new items append deterministically A-Z within their own category.
  */
 export function sortPosProducts(
   products: Product[],
   bills: Bill[],
-  mode: PosSortMode = 'best_selling'
+  mode: PosSortMode = 'best_selling',
+  customOrder?: CustomProductOrder
 ): Product[] {
   const copy = [...(Array.isArray(products) ? products : [])];
   if (mode === 'alphabetical') {
+    return copy.sort(compareAlphabetical);
+  }
+
+  if (mode === 'custom') {
+    const cleanOrder = normalizeCustomProductOrder(customOrder);
+    const looseIndex = new Map<string, number>();
+    cleanOrder.loose.forEach((id, idx) => looseIndex.set(id, idx));
+    const packedIndex = new Map<string, number>();
+    cleanOrder.packed.forEach((id, idx) => packedIndex.set(id, idx));
+
     return copy.sort((a, b) => {
-      const nameCmp = a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
-      if (nameCmp !== 0) return nameCmp;
-      return a.id.localeCompare(b.id);
+      if (a.type !== b.type) {
+        return a.type === 'loose' ? -1 : 1;
+      }
+      const indexMap = a.type === 'loose' ? looseIndex : packedIndex;
+      const ia = indexMap.get(a.id);
+      const ib = indexMap.get(b.id);
+      if (ia !== undefined && ib !== undefined) return ia - ib;
+      if (ia !== undefined) return -1;
+      if (ib !== undefined) return 1;
+      return compareAlphabetical(a, b);
     });
   }
 
@@ -207,8 +281,6 @@ export function sortPosProducts(
     const fa = frequency.get(a.id) || 0;
     const fb = frequency.get(b.id) || 0;
     if (fb !== fa) return fb - fa;
-    const nameCmp = a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
-    if (nameCmp !== 0) return nameCmp;
-    return a.id.localeCompare(b.id);
+    return compareAlphabetical(a, b);
   });
 }

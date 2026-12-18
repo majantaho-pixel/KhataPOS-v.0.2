@@ -5,6 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 import type {
   Bill,
   Customer,
+  CustomProductOrder,
   LedgerEntry,
   OwnerDeviceInfo,
   PosSortMode,
@@ -13,6 +14,7 @@ import type {
   StockLot,
 } from '../../src/types.ts';
 import { computeLedgerAccounting } from '../../src/utils/ledgerAccounting.ts';
+import { normalizeCustomProductOrder, normalizePosSortMode } from '../../src/utils/recordsMetrics.ts';
 import {
   MAX_SNAPSHOT_RETENTION,
   OTP_MAX_ATTEMPTS,
@@ -355,7 +357,8 @@ export class SqliteDatabaseProvider implements DatabaseProvider {
     const safeBills = mergeBills([], Array.isArray(payload.bills) ? payload.bills : []);
     const safeLots = mergeStockLots([], Array.isArray(payload.stockLots) ? payload.stockLots : [], new Set());
     const safePeriods = mergeProfitPeriods([], Array.isArray(payload.profitPeriods) ? payload.profitPeriods : []);
-    const safePosSort: PosSortMode = payload.posSortMode === 'alphabetical' ? 'alphabetical' : 'best_selling';
+    const safePosSort: PosSortMode = normalizePosSortMode(payload.posSortMode);
+    const safeCustomOrder: CustomProductOrder = normalizeCustomProductOrder(payload.customProductOrder);
 
     conn.exec('BEGIN IMMEDIATE');
     try {
@@ -377,6 +380,7 @@ export class SqliteDatabaseProvider implements DatabaseProvider {
             profitPeriods: safePeriods,
             activeProfitPeriodId: payload.activeProfitPeriodId,
             posSortMode: safePosSort,
+            customProductOrder: safeCustomOrder,
           }),
           now
         );
@@ -450,6 +454,7 @@ export class SqliteDatabaseProvider implements DatabaseProvider {
       let serverPeriods: ProfitPeriodRecord[] = [];
       let serverActivePeriodId: string | undefined;
       let serverPosSort: PosSortMode = 'best_selling';
+      let serverCustomOrder: CustomProductOrder = { loose: [], packed: [] };
       if (existingStore?.state_json) {
         try {
           const parsedState = JSON.parse(existingStore.state_json);
@@ -460,9 +465,8 @@ export class SqliteDatabaseProvider implements DatabaseProvider {
           if (typeof parsedState?.activeProfitPeriodId === 'string') {
             serverActivePeriodId = parsedState.activeProfitPeriodId;
           }
-          if (parsedState?.posSortMode === 'alphabetical') {
-            serverPosSort = 'alphabetical';
-          }
+          serverPosSort = normalizePosSortMode(parsedState?.posSortMode);
+          serverCustomOrder = normalizeCustomProductOrder(parsedState?.customProductOrder);
         } catch {
           serverProducts = [];
           serverBills = [];
@@ -511,11 +515,13 @@ export class SqliteDatabaseProvider implements DatabaseProvider {
       );
       const nextActivePeriodId = payload.activeProfitPeriodId || serverActivePeriodId;
       const nextPosSort: PosSortMode =
-        payload.posSortMode === 'alphabetical'
-          ? 'alphabetical'
-          : payload.posSortMode === 'best_selling'
-            ? 'best_selling'
-            : serverPosSort;
+        payload.posSortMode !== undefined
+          ? normalizePosSortMode(payload.posSortMode)
+          : serverPosSort;
+      const nextCustomOrder: CustomProductOrder =
+        payload.customProductOrder !== undefined
+          ? normalizeCustomProductOrder(payload.customProductOrder)
+          : serverCustomOrder;
 
       const nextShopName =
         typeof payload.shopName === 'string' && payload.shopName.trim().length > 0
@@ -553,6 +559,7 @@ export class SqliteDatabaseProvider implements DatabaseProvider {
             profitPeriods: mergedPeriods,
             activeProfitPeriodId: nextActivePeriodId,
             posSortMode: nextPosSort,
+            customProductOrder: nextCustomOrder,
           }),
           now,
           storeId
@@ -1004,6 +1011,7 @@ export class SqliteDatabaseProvider implements DatabaseProvider {
     let profitPeriods: ProfitPeriodRecord[] = [];
     let activeProfitPeriodId: string | undefined;
     let posSortMode: PosSortMode = 'best_selling';
+    let customProductOrder: CustomProductOrder = { loose: [], packed: [] };
     try {
       const parsed = JSON.parse(storeRow.state_json);
       if (Array.isArray(parsed?.products)) products = parsed.products;
@@ -1013,7 +1021,8 @@ export class SqliteDatabaseProvider implements DatabaseProvider {
       if (typeof parsed?.activeProfitPeriodId === 'string') {
         activeProfitPeriodId = parsed.activeProfitPeriodId;
       }
-      if (parsed?.posSortMode === 'alphabetical') posSortMode = 'alphabetical';
+      posSortMode = normalizePosSortMode(parsed?.posSortMode);
+      customProductOrder = normalizeCustomProductOrder(parsed?.customProductOrder);
     } catch {
       products = [];
       bills = [];
@@ -1093,6 +1102,7 @@ export class SqliteDatabaseProvider implements DatabaseProvider {
       sharingPreference: storeRow.sharing_preference === 'sms' ? 'sms' : 'whatsapp',
       customShareTemplate: storeRow.custom_share_template || '',
       posSortMode,
+      customProductOrder,
       lastSync: storeRow.updated_at,
       products,
       deletedProductIds: Array.from(deletedProdSet),
@@ -1768,7 +1778,10 @@ export class SqliteDatabaseProvider implements DatabaseProvider {
         ...(typeof parsed?.activeProfitPeriodId === 'string'
           ? { activeProfitPeriodId: parsed.activeProfitPeriodId }
           : {}),
-        ...(parsed?.posSortMode ? { posSortMode: parsed.posSortMode } : {}),
+        ...(parsed?.posSortMode ? { posSortMode: normalizePosSortMode(parsed.posSortMode) } : {}),
+        ...(parsed?.customProductOrder
+          ? { customProductOrder: normalizeCustomProductOrder(parsed.customProductOrder) }
+          : {}),
       };
     } catch {
       stateJson = { products: [], bills: [] };

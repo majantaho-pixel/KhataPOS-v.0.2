@@ -131,7 +131,8 @@ function isValidSyncBody(body: unknown): body is {
   shopName?: string;
   sharingPreference?: 'whatsapp' | 'sms';
   customShareTemplate?: string;
-  posSortMode?: 'best_selling' | 'alphabetical';
+  posSortMode?: 'best_selling' | 'alphabetical' | 'custom';
+  customProductOrder?: { loose?: unknown; packed?: unknown };
   products?: unknown[];
   deletedProductIds?: unknown[];
   stockLots?: unknown[];
@@ -653,6 +654,7 @@ export async function createConfiguredServerApp(
         sharingPreference: body.sharingPreference,
         customShareTemplate: body.customShareTemplate,
         posSortMode: body.posSortMode,
+        customProductOrder: body.customProductOrder as never,
         products: body.products as never,
         deletedProductIds: body.deletedProductIds as never,
         stockLots: body.stockLots as never,
