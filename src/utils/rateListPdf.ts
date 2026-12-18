@@ -44,35 +44,37 @@ export interface RateListLayoutPlan {
 
 const A4_WIDTH_MM = 210;
 const A4_HEIGHT_MM = 297;
-const MARGIN_X_MM = 7.5;
+const MARGIN_X_MM = 5;
 const HEADER_BOTTOM_MM = 24;
 const TABLE_HEADER_H_MM = 9.5;
 const FOOTER_TOP_MM = 287;
 const BODY_TOP_MM = HEADER_BOTTOM_MM + TABLE_HEADER_H_MM;
 const BODY_AVAILABLE_H_MM = FOOTER_TOP_MM - BODY_TOP_MM - 2; // 251.5 mm usable height per page
 
-const GROUP_GAP_MM = 5;
-const GROUP_WIDTH_MM = (A4_WIDTH_MM - MARGIN_X_MM * 2 - GROUP_GAP_MM) / 2; // 95 mm per group
-const RATE_COL_W_MM = 35; // Fits Rs. XX,XXX at >=18pt cleanly inside bordered box
-const NAME_COL_W_MM = GROUP_WIDTH_MM - RATE_COL_W_MM; // 60 mm for English & Urdu names
-const NAME_PAD_X_MM = 2.4;
-const RATE_PAD_X_MM = 2.0;
-const NAME_TEXT_MAX_W_MM = NAME_COL_W_MM - NAME_PAD_X_MM * 2; // 58.2 mm
+const GROUP_GAP_MM = 3;
+const GROUP_WIDTH_MM = (A4_WIDTH_MM - MARGIN_X_MM * 2 - GROUP_GAP_MM) / 2; // 98.5 mm per group
+const SNO_COL_W_MM = 13.5; // Fits sequential serial numbers (1..999) cleanly at 16pt
+const RATE_COL_W_MM = 33; // Fits Rs. XX,XXX & / Unit at 16pt cleanly inside bordered box
+const NAME_COL_W_MM = GROUP_WIDTH_MM - SNO_COL_W_MM - RATE_COL_W_MM; // 52 mm for English & Urdu names
+const NAME_PAD_X_MM = 2.0;
+const RATE_PAD_X_MM = 1.6;
+const NAME_TEXT_MAX_W_MM = NAME_COL_W_MM - NAME_PAD_X_MM * 2; // 48.0 mm
 
-// Strict >= 18pt typography requirement (1pt = 0.352778mm)
+// Consistent 16pt typography across names, serial numbers, rates, and units (1pt = 0.352778mm)
 const PT_TO_MM = 25.4 / 72;
-export const MIN_RATE_LIST_FONT_PT = 18;
-export const RATE_LIST_URDU_FONT_PT = 18.5;
-const RATE_LIST_PRICE_PT = 18;
-const RATE_LIST_UNIT_PT = 13;
+export const MIN_RATE_LIST_FONT_PT = 16;
+export const RATE_LIST_URDU_FONT_PT = 16;
+const RATE_LIST_SNO_PT = 16;
+const RATE_LIST_PRICE_PT = 16;
+const RATE_LIST_UNIT_PT = 16;
 
-const EN_LINE_HEIGHT_MM = 7.2; // Comfortable leading for 18pt bold sans
-const UR_LINE_HEIGHT_MM = 8.8; // Generous leading for 18.5pt Nastaliq/Naskh ascenders & descenders
-const ROW_PAD_TOP_MM = 2.3;
-const ROW_PAD_BOTTOM_MM = 2.4;
-const BILINGUAL_GAP_MM = 1.6;
-const PRICE_BLOCK_HEIGHT_MM = 11.8; // Rs. X,XXX (18pt) + / Unit (13pt)
-const MIN_ROW_HEIGHT_MM = Math.ceil((ROW_PAD_TOP_MM + PRICE_BLOCK_HEIGHT_MM + ROW_PAD_BOTTOM_MM) * 10) / 10; // 16.5 mm
+const EN_LINE_HEIGHT_MM = 6.4; // Clean leading for 16pt bold sans
+const UR_LINE_HEIGHT_MM = 7.6; // Generous leading for 16pt Urdu ascenders & descenders
+const ROW_PAD_TOP_MM = 2.0;
+const ROW_PAD_BOTTOM_MM = 2.1;
+const BILINGUAL_GAP_MM = 1.4;
+const PRICE_BLOCK_HEIGHT_MM = 12.6; // Rs. X,XXX (16pt) + / Unit (16pt)
+const MIN_ROW_HEIGHT_MM = Math.ceil((ROW_PAD_TOP_MM + PRICE_BLOCK_HEIGHT_MM + ROW_PAD_BOTTOM_MM) * 10) / 10; // 16.7 mm
 
 const LEGIBLE_MAX_ROWS_PER_COL = Math.floor(BODY_AVAILABLE_H_MM / MIN_ROW_HEIGHT_MM); // 15 rows/col
 export const SINGLE_PAGE_LEGIBLE_CAPACITY = LEGIBLE_MAX_ROWS_PER_COL * 2; // 30 single-language items on 1 A4 page
@@ -81,6 +83,48 @@ const RTL_SCRIPT_RE = /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE
 const LATIN_LETTER_RE = /[A-Za-z]/;
 const NON_LATIN1_RE = /[^\u0000-\u00FF]/;
 const URDU_UNIT_HINT_RE = /^(?:کلو|گرام|لیٹر|پاؤ|عدد|پیک|ڈبہ|درجن|بوری)/;
+const URDU_DIACRITICS_RE = /[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED]/g;
+
+// Standard Urdu alphabet (اردو حروفِ تہجی) order for consistent cross-platform sorting
+const URDU_ALPHABET_ORDER = 'اآبپتٹثجچحخدڈذرڑزژسشصضطظعغفقکگلمنںوہھءیئے';
+const URDU_CHAR_RANK = new Map<string, number>();
+// Build canonical Urdu alphabet ranks (including common Arabic variants mapped to Urdu equivalents)
+Array.from(URDU_ALPHABET_ORDER).forEach((ch, idx) => {
+  URDU_CHAR_RANK.set(ch, idx);
+});
+URDU_CHAR_RANK.set('\u0643', URDU_CHAR_RANK.get('ک')!); // Arabic Kaf -> Urdu Kaf
+URDU_CHAR_RANK.set('\u064A', URDU_CHAR_RANK.get('ی')!); // Arabic Yeh -> Urdu Yeh
+URDU_CHAR_RANK.set('\u0649', URDU_CHAR_RANK.get('ی')!); // Alef Maksura -> Urdu Yeh
+URDU_CHAR_RANK.set('\u0623', URDU_CHAR_RANK.get('ا')!); // Alef with Hamza above -> Alef
+URDU_CHAR_RANK.set('\u0625', URDU_CHAR_RANK.get('ا')!); // Alef with Hamza below -> Alef
+URDU_CHAR_RANK.set('\u06C0', URDU_CHAR_RANK.get('ہ')!); // Heh with Yeh above -> Heh
+URDU_CHAR_RANK.set('\u0647', URDU_CHAR_RANK.get('ہ')!); // Arabic Heh -> Urdu Heh
+URDU_CHAR_RANK.set('\u0629', URDU_CHAR_RANK.get('ہ')!); // Teh Marbuta -> Heh
+
+function compareUrduStrings(a: string, b: string): number {
+  const cleanA = Array.from(String(a || '').replace(URDU_DIACRITICS_RE, '').trim());
+  const cleanB = Array.from(String(b || '').replace(URDU_DIACRITICS_RE, '').trim());
+  const len = Math.min(cleanA.length, cleanB.length);
+  for (let i = 0; i < len; i += 1) {
+    const chA = cleanA[i];
+    const chB = cleanB[i];
+    if (chA === chB) continue;
+    const rankA = URDU_CHAR_RANK.get(chA);
+    const rankB = URDU_CHAR_RANK.get(chB);
+    if (rankA !== undefined && rankB !== undefined) {
+      if (rankA !== rankB) return rankA - rankB;
+    } else if (rankA !== undefined) {
+      return -1;
+    } else if (rankB !== undefined) {
+      return 1;
+    } else {
+      const cmp = chA.localeCompare(chB, 'ur');
+      if (cmp !== 0) return cmp;
+    }
+  }
+  if (cleanA.length !== cleanB.length) return cleanA.length - cleanB.length;
+  return String(a || '').localeCompare(String(b || ''), 'ur');
+}
 
 // Pure black & white monochrome palette
 const BW_BLACK_HEX = '#000000';
@@ -258,9 +302,12 @@ export function splitEnglishAndUrduName(
 /**
  * Extracts customer-facing selling prices ONLY. Never exposes purchase costs, profit margins,
  * or stock quantities. Preserves all active product names, scripts, and prices verbatim.
+ * Sorting rules:
+ * - Products with English names (including mixed English + Urdu) sort A–Z by English name first.
+ * - Urdu-only products follow in standard Urdu alphabetical order (اردو حروفِ تہجی).
  */
 export function buildCustomerRateListEntries(products: Product[]): RateListEntry[] {
-  const active = (Array.isArray(products) ? products : [])
+  const prepared = (Array.isArray(products) ? products : [])
     .filter(
       (p) =>
         p &&
@@ -268,19 +315,39 @@ export function buildCustomerRateListEntries(products: Product[]): RateListEntry
         String(p.name || '').trim().length > 0 &&
         Number(p.price) > 0
     )
-    .sort(
-      (a, b) =>
-        a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }) ||
-        a.id.localeCompare(b.id)
-    );
+    .map((p) => {
+      const rawName = String(p.name).trim();
+      const rawExtraUrdu = (p as Product & { urduName?: string; nameUr?: string }).urduName
+        || (p as Product & { nameUr?: string }).nameUr;
+      const { englishName, urduName } = splitEnglishAndUrduName(rawName, rawExtraUrdu);
+      const hasEnglish = englishName.trim().length > 0 && LATIN_LETTER_RE.test(englishName);
+      return { product: p, rawName, englishName, urduName, hasEnglish };
+    })
+    .sort((a, b) => {
+      if (a.hasEnglish !== b.hasEnglish) {
+        return a.hasEnglish ? -1 : 1;
+      }
+      if (a.hasEnglish && b.hasEnglish) {
+        const enCmp = a.englishName.localeCompare(b.englishName, 'en', {
+          sensitivity: 'base',
+          numeric: true,
+        });
+        if (enCmp !== 0) return enCmp;
+        const fullCmp = a.rawName.localeCompare(b.rawName, 'en', {
+          sensitivity: 'base',
+          numeric: true,
+        });
+        if (fullCmp !== 0) return fullCmp;
+      } else {
+        const urCmp = compareUrduStrings(a.urduName || a.rawName, b.urduName || b.rawName);
+        if (urCmp !== 0) return urCmp;
+      }
+      return String(a.product.id).localeCompare(String(b.product.id));
+    });
 
-  return active.map((p, idx) => {
+  return prepared.map(({ product: p, rawName, englishName, urduName }, idx) => {
     const unit: 'KG' | 'Item' = p.type === 'loose' ? 'KG' : 'Item';
     const price = Math.round(Number(p.price));
-    const rawName = String(p.name).trim();
-    const rawExtraUrdu = (p as Product & { urduName?: string; nameUr?: string }).urduName
-      || (p as Product & { nameUr?: string }).nameUr;
-    const { englishName, urduName } = splitEnglishAndUrduName(rawName, rawExtraUrdu);
 
     return {
       index: idx + 1,
@@ -424,9 +491,9 @@ function measureEntryRow(entry: RateListEntry, measurer: TextMeasurer): RateList
 }
 
 /**
- * Builds a strict black-and-white A4 portrait layout (>=18pt fonts, 2 side-by-side groups per page)
- * that wraps English (top) + Urdu (bottom, RTL) without truncation and paginates automatically across
- * as many A4 pages as needed.
+ * Builds a strict black-and-white A4 portrait layout (16pt body fonts, S.No. | Product | Rate,
+ * 2 side-by-side groups per page) that wraps English (top) + Urdu (bottom, RTL) without truncation
+ * and paginates automatically across as many A4 pages as needed.
  */
 export function buildRateListLayoutPlan(params: {
   products: Product[];
@@ -541,6 +608,7 @@ function renderRateListCanvases(
 
   const enFontPx = Math.round(MIN_RATE_LIST_FONT_PT * PT_TO_MM * pxPerMm);
   const urFontPx = Math.round(RATE_LIST_URDU_FONT_PT * PT_TO_MM * pxPerMm);
+  const snoFontPx = Math.round(RATE_LIST_SNO_PT * PT_TO_MM * pxPerMm);
   const priceFontPx = Math.round(RATE_LIST_PRICE_PT * PT_TO_MM * pxPerMm);
   const unitFontPx = Math.round(RATE_LIST_UNIT_PT * PT_TO_MM * pxPerMm);
 
@@ -573,7 +641,7 @@ function renderRateListCanvases(
     ctx.font = `600 ${Math.round(3.1 * pxPerMm)}px "Plus Jakarta Sans", Arial, sans-serif`;
     ctx.textAlign = 'left';
     ctx.fillText(
-      `${plan.totalProducts} Active Items · Selling Prices (PKR)`,
+      `Total Products: ${plan.totalProducts} · Selling Prices (PKR)`,
       MARGIN_X_MM * pxPerMm,
       17.2 * pxPerMm
     );
@@ -599,7 +667,10 @@ function renderRateListCanvases(
     const tableTopPx = HEADER_BOTTOM_MM * pxPerMm;
     const headerHPx = TABLE_HEADER_H_MM * pxPerMm;
     const grpWPx = GROUP_WIDTH_MM * pxPerMm;
+    const snoColWPx = SNO_COL_W_MM * pxPerMm;
     const nameColWPx = NAME_COL_W_MM * pxPerMm;
+    const nameStartXOffsetPx = snoColWPx;
+    const rateStartXOffsetPx = snoColWPx + nameColWPx;
     const namePadPx = NAME_PAD_X_MM * pxPerMm;
     const ratePadPx = RATE_PAD_X_MM * pxPerMm;
 
@@ -614,9 +685,13 @@ function renderRateListCanvases(
       ctx.fillRect(gx, tableTopPx, grpWPx, headerHPx);
 
       ctx.fillStyle = BW_BLACK_HEX;
+      ctx.font = `800 ${Math.round(3.4 * pxPerMm)}px "Plus Jakarta Sans", Arial, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.fillText('S.No.', gx + snoColWPx / 2, tableTopPx + headerHPx * 0.65);
+
       ctx.font = `800 ${Math.round(3.8 * pxPerMm)}px "Plus Jakarta Sans", Arial, sans-serif`;
       ctx.textAlign = 'left';
-      ctx.fillText('PRODUCT', gx + namePadPx, tableTopPx + headerHPx * 0.66);
+      ctx.fillText('PRODUCT', gx + nameStartXOffsetPx + namePadPx, tableTopPx + headerHPx * 0.66);
       ctx.textAlign = 'right';
       ctx.fillText('RATE', gx + grpWPx - ratePadPx, tableTopPx + headerHPx * 0.66);
 
@@ -637,7 +712,21 @@ function renderRateListCanvases(
         ctx.lineTo(gx + grpWPx, ry + rowHPx);
         ctx.stroke();
 
-        // Draw English product name lines on top (bold black sans-serif, LTR)
+        // Draw sequential serial number (16pt bold, centered vertically & horizontally)
+        ctx.save();
+        ctx.direction = 'ltr';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = BW_BLACK_HEX;
+        ctx.font = `700 ${snoFontPx}px "Plus Jakarta Sans", Arial, sans-serif`;
+        ctx.fillText(
+          String(row.entry.index),
+          gx + snoColWPx / 2,
+          ry + rowHPx / 2 + snoFontPx * 0.34,
+          (SNO_COL_W_MM - 1.4) * pxPerMm
+        );
+        ctx.restore();
+
+        // Draw English product name lines on top (16pt bold black sans-serif, LTR)
         let textCursorY = ry + ROW_PAD_TOP_MM * pxPerMm;
         ctx.fillStyle = BW_BLACK_HEX;
 
@@ -646,7 +735,7 @@ function renderRateListCanvases(
           ctx.direction = 'ltr';
           ctx.textAlign = 'left';
           ctx.font = `700 ${enFontPx}px "Plus Jakarta Sans", Arial, sans-serif`;
-          const leftEdge = gx + namePadPx;
+          const leftEdge = gx + nameStartXOffsetPx + namePadPx;
           for (const line of row.englishLines) {
             const baseline = textCursorY + EN_LINE_HEIGHT_MM * pxPerMm * 0.78;
             ctx.fillText(line, leftEdge, baseline);
@@ -659,14 +748,14 @@ function renderRateListCanvases(
           textCursorY += BILINGUAL_GAP_MM * pxPerMm;
         }
 
-        // Draw Urdu product name directly underneath in proper RTL Urdu script
+        // Draw Urdu product name directly underneath in proper RTL Urdu script (16pt)
         if (row.urduLines.length > 0) {
           ctx.save();
           ctx.direction = 'rtl';
           ctx.textAlign = 'right';
           ctx.fillStyle = BW_BLACK_HEX;
           ctx.font = `600 ${urFontPx}px "Noto Naskh Arabic", "Noto Nastaliq Urdu", "Noto Sans Arabic", Tahoma, Arial, sans-serif`;
-          const rightEdge = gx + nameColWPx - namePadPx;
+          const rightEdge = gx + rateStartXOffsetPx - namePadPx;
           for (const line of row.urduLines) {
             const baseline = textCursorY + UR_LINE_HEIGHT_MM * pxPerMm * 0.74;
             ctx.fillText(line, rightEdge, baseline);
@@ -675,7 +764,7 @@ function renderRateListCanvases(
           ctx.restore();
         }
 
-        // Draw Price + Unit vertically balanced inside bordered right Price cell
+        // Draw Price + Unit vertically balanced inside bordered right Price cell (both 16pt)
         const priceBlockPx = PRICE_BLOCK_HEIGHT_MM * pxPerMm;
         const priceTopY = ry + Math.max(ROW_PAD_TOP_MM * pxPerMm, (rowHPx - priceBlockPx) / 2);
         const rateRightEdge = gx + grpWPx - ratePadPx;
@@ -689,7 +778,7 @@ function renderRateListCanvases(
         ctx.fillText(
           `Rs. ${row.entry.price.toLocaleString('en-US')}`,
           rateRightEdge,
-          priceTopY + priceFontPx * 0.92,
+          priceTopY + priceFontPx * 0.9,
           rateMaxW
         );
 
@@ -697,7 +786,7 @@ function renderRateListCanvases(
         ctx.fillText(
           `/ ${row.entry.unit}`,
           rateRightEdge,
-          priceTopY + priceFontPx * 0.92 + 5.2 * pxPerMm,
+          priceTopY + priceFontPx * 0.9 + 6.1 * pxPerMm,
           rateMaxW
         );
         ctx.restore();
@@ -705,7 +794,7 @@ function renderRateListCanvases(
         ry += rowHPx;
       }
 
-      // Crisp black rectangular border around table, thicker header separator & column divider
+      // Crisp black rectangular border around table, thicker header separator & column dividers
       ctx.strokeStyle = BW_BLACK_HEX;
       ctx.lineWidth = Math.max(1.5, 0.42 * pxPerMm);
       ctx.strokeRect(gx, tableTopPx, grpWPx, totalTableH);
@@ -713,8 +802,10 @@ function renderRateListCanvases(
       ctx.beginPath();
       ctx.moveTo(gx, tableTopPx + headerHPx);
       ctx.lineTo(gx + grpWPx, tableTopPx + headerHPx);
-      ctx.moveTo(gx + nameColWPx, tableTopPx);
-      ctx.lineTo(gx + nameColWPx, tableTopPx + totalTableH);
+      ctx.moveTo(gx + snoColWPx, tableTopPx);
+      ctx.lineTo(gx + snoColWPx, tableTopPx + totalTableH);
+      ctx.moveTo(gx + rateStartXOffsetPx, tableTopPx);
+      ctx.lineTo(gx + rateStartXOffsetPx, tableTopPx + totalTableH);
       ctx.stroke();
     }
 
@@ -794,7 +885,7 @@ export function createRateListPdfBlob(plan: RateListLayoutPlan): {
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(9.5);
     doc.text(
-      `${plan.totalProducts} Active Items · Selling Prices (PKR)`,
+      `Total Products: ${plan.totalProducts} · Selling Prices (PKR)`,
       MARGIN_X_MM,
       17.2
     );
@@ -816,6 +907,7 @@ export function createRateListPdfBlob(plan: RateListLayoutPlan): {
 
     const tableTopY = HEADER_BOTTOM_MM;
     const rateColXOffset = GROUP_WIDTH_MM - RATE_PAD_X_MM;
+    const rateDividerOffset = SNO_COL_W_MM + NAME_COL_W_MM;
 
     for (const grp of groups) {
       if (grp.rows.length === 0 && groups.length > 1) continue;
@@ -827,9 +919,11 @@ export function createRateListPdfBlob(plan: RateListLayoutPlan): {
       doc.rect(grp.x, tableTopY, GROUP_WIDTH_MM, TABLE_HEADER_H_MM, 'F');
 
       doc.setFont('helvetica', 'bold');
-      doc.setFontSize(11);
       doc.setTextColor(0, 0, 0);
-      doc.text('PRODUCT', grp.x + NAME_PAD_X_MM, tableTopY + 6.3);
+      doc.setFontSize(9.5);
+      doc.text('S.No.', grp.x + SNO_COL_W_MM / 2, tableTopY + 6.2, { align: 'center' });
+      doc.setFontSize(11);
+      doc.text('PRODUCT', grp.x + SNO_COL_W_MM + NAME_PAD_X_MM, tableTopY + 6.3);
       doc.text('RATE', grp.x + rateColXOffset, tableTopY + 6.3, { align: 'right' });
 
       let rowY = tableTopY + TABLE_HEADER_H_MM;
@@ -843,14 +937,24 @@ export function createRateListPdfBlob(plan: RateListLayoutPlan): {
         doc.setLineWidth(0.3);
         doc.line(grp.x, rowY + row.heightMm, grp.x + GROUP_WIDTH_MM, rowY + row.heightMm);
 
-        let textY = rowY + ROW_PAD_TOP_MM;
+        // Sequential serial number (16pt bold)
         doc.setTextColor(0, 0, 0);
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(RATE_LIST_SNO_PT);
+        doc.text(
+          String(row.entry.index),
+          grp.x + SNO_COL_W_MM / 2,
+          rowY + row.heightMm / 2 + 1.9,
+          { align: 'center' }
+        );
+
+        let textY = rowY + ROW_PAD_TOP_MM;
 
         if (row.englishLines.length > 0) {
           doc.setFont('helvetica', 'bold');
           doc.setFontSize(MIN_RATE_LIST_FONT_PT);
           for (const line of row.englishLines) {
-            doc.text(line, grp.x + NAME_PAD_X_MM, textY + EN_LINE_HEIGHT_MM * 0.78);
+            doc.text(line, grp.x + SNO_COL_W_MM + NAME_PAD_X_MM, textY + EN_LINE_HEIGHT_MM * 0.78);
             textY += EN_LINE_HEIGHT_MM;
           }
         }
@@ -864,7 +968,7 @@ export function createRateListPdfBlob(plan: RateListLayoutPlan): {
           doc.setFontSize(RATE_LIST_URDU_FONT_PT);
           for (const line of row.urduLines) {
             if (!containsRtlText(line)) {
-              doc.text(line, grp.x + NAME_COL_W_MM - NAME_PAD_X_MM, textY + UR_LINE_HEIGHT_MM * 0.74, {
+              doc.text(line, grp.x + rateDividerOffset - NAME_PAD_X_MM, textY + UR_LINE_HEIGHT_MM * 0.74, {
                 align: 'right',
               });
             }
@@ -872,14 +976,14 @@ export function createRateListPdfBlob(plan: RateListLayoutPlan): {
           }
         }
 
-        // Price & Unit aligned inside bordered right column
+        // Price & Unit aligned inside bordered right column (both 16pt)
         const priceTopY = rowY + Math.max(ROW_PAD_TOP_MM, (row.heightMm - PRICE_BLOCK_HEIGHT_MM) / 2);
         doc.setFont('helvetica', 'bold');
         doc.setFontSize(RATE_LIST_PRICE_PT);
         doc.text(
           `Rs. ${row.entry.price.toLocaleString('en-US')}`,
           grp.x + rateColXOffset,
-          priceTopY + 5.8,
+          priceTopY + 5.2,
           { align: 'right' }
         );
 
@@ -887,19 +991,20 @@ export function createRateListPdfBlob(plan: RateListLayoutPlan): {
         doc.text(
           `/ ${row.entry.unit}`,
           grp.x + rateColXOffset,
-          priceTopY + 10.8,
+          priceTopY + 11.3,
           { align: 'right' }
         );
 
         rowY += row.heightMm;
       }
 
-      // Outer box, header separator & vertical divider in pure black
+      // Outer box, header separator & vertical dividers in pure black
       doc.setDrawColor(0, 0, 0);
       doc.setLineWidth(0.42);
       doc.rect(grp.x, tableTopY, GROUP_WIDTH_MM, totalTableH, 'S');
       doc.line(grp.x, tableTopY + TABLE_HEADER_H_MM, grp.x + GROUP_WIDTH_MM, tableTopY + TABLE_HEADER_H_MM);
-      doc.line(grp.x + NAME_COL_W_MM, tableTopY, grp.x + NAME_COL_W_MM, tableTopY + totalTableH);
+      doc.line(grp.x + SNO_COL_W_MM, tableTopY, grp.x + SNO_COL_W_MM, tableTopY + totalTableH);
+      doc.line(grp.x + rateDividerOffset, tableTopY, grp.x + rateDividerOffset, tableTopY + totalTableH);
     }
 
     // Monochrome Footer

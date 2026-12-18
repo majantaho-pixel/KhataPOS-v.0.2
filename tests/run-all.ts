@@ -4044,7 +4044,7 @@ async function runTests(): Promise<void> {
         urduName: 'چینی سفید',
       });
 
-      // 2. Full 42-product bilingual catalog preserves all items, >=18pt font size, 2 side-by-side groups & multi-page pagination
+      // 2. Full 42-product bilingual catalog preserves all items, exact 16pt font size, 2 side-by-side groups, sequential S.No., Total Products header & multi-page pagination
       const bilingual42: Product[] = Array.from({ length: 42 }, (_, idx) => ({
         id: `prod_42_${idx + 1}`,
         name:
@@ -4063,9 +4063,9 @@ async function runTests(): Promise<void> {
         shopName: 'Al-Madina Store',
       });
       assert.equal(plan42.totalProducts, 42);
-      assert.ok(MIN_RATE_LIST_FONT_PT >= 18);
-      assert.ok(plan42.fontSizePt >= 18);
-      assert.ok(plan42.urduFontSizePt >= 18);
+      assert.equal(MIN_RATE_LIST_FONT_PT, 16);
+      assert.equal(plan42.fontSizePt, 16);
+      assert.equal(plan42.urduFontSizePt, 16);
       assert.equal(plan42.exceedsSinglePage, true);
       assert.ok(plan42.pages.length >= 2);
 
@@ -4073,9 +4073,15 @@ async function runTests(): Promise<void> {
       assert.equal(allPlannedEntries.length, 42);
       assert.equal(new Set(allPlannedEntries.map((e) => e.id)).size, 42);
 
+      // Verify sequential unique serial numbers 1..42 continuing across columns & pages
+      assert.deepEqual(
+        allPlannedEntries.map((e) => e.index),
+        Array.from({ length: 42 }, (_, i) => i + 1)
+      );
+
       // Zero truncation ellipses ("...") anywhere in wrapped English or Urdu rows & every multi-item page uses 2 columns
       for (const pg of plan42.pages) {
-        assert.ok(pg.fontSizePt >= 18);
+        assert.equal(pg.fontSizePt, 16);
         assert.ok(pg.leftRows.length > 0);
         if (pg.leftRows.length + pg.rightRows.length >= 2) {
           assert.ok(pg.rightRows.length > 0, `Page ${pg.pageNumber} must use two side-by-side groups`);
@@ -4092,13 +4098,37 @@ async function runTests(): Promise<void> {
         }
       }
 
-      // 3. Strictly Black & White colors in rateListPdf.ts (zero emerald/green/slate tints)
+      // 2b. Verify sorting: English & mixed English+Urdu sorted A-Z FIRST, then Urdu-only in Urdu alphabetical order
+      const mixedSortTest: Product[] = [
+        { id: 's1', name: 'تيل سرسوں', type: 'loose', price: 480, costPrice: 400, stock: 10, lowLimit: 2 },
+        { id: 's2', name: 'پیاز', type: 'loose', price: 120, costPrice: 90, stock: 10, lowLimit: 2 },
+        { id: 's3', name: 'Badyan Khatai / بادیان خطائی', type: 'loose', price: 1280, costPrice: 1000, stock: 10, lowLimit: 2 },
+        { id: 's4', name: 'آٹا چکی', type: 'loose', price: 150, costPrice: 130, stock: 10, lowLimit: 2 },
+        { id: 's5', name: 'Ajwain Sabit', type: 'loose', price: 420, costPrice: 350, stock: 10, lowLimit: 2 },
+        { id: 's6', name: 'Badam Giri / بادام گری', type: 'loose', price: 3320, costPrice: 3000, stock: 10, lowLimit: 2 },
+        { id: 's7', name: 'ٹماٹر', type: 'loose', price: 180, costPrice: 140, stock: 10, lowLimit: 2 },
+        { id: 's8', name: 'پپیتا / Apple', type: 'loose', price: 300, costPrice: 250, stock: 10, lowLimit: 2 },
+      ];
+      const sortedEntries = buildCustomerRateListEntries(mixedSortTest);
+      assert.deepEqual(
+        sortedEntries.map((e) => e.id),
+        ['s5', 's8', 's6', 's3', 's4', 's2', 's1', 's7']
+        // Ajwain Sabit, Apple (mixed starts with Urdu script), Badam Giri, Badyan Khatai -> آٹا چکی, پیاز, تيل سرسوں, ٹماٹر
+      );
+      assert.deepEqual(sortedEntries.map((e) => e.index), [1, 2, 3, 4, 5, 6, 7, 8]);
+
+      // 3. Strictly Black & White colors, Total Products header, S.No. column, and 16pt unit/rate/sno in rateListPdf.ts
       const rateListSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/utils/rateListPdf.ts'), 'utf8');
       for (const forbiddenColor of ['#047857', '#065f46', '#ecfdf5', '#f8fafc', '#cbd5e1', '#94a3b8', '4, 120, 87', '236, 253, 245']) {
         assert.equal(rateListSrc.includes(forbiddenColor), false, `Found non-B&W color ${forbiddenColor} in rateListPdf.ts`);
       }
       assert.ok(rateListSrc.includes('#000000'));
       assert.ok(rateListSrc.includes('#ffffff'));
+      assert.ok(rateListSrc.includes('Total Products: ${plan.totalProducts}'));
+      assert.ok(rateListSrc.includes("'S.No.'"));
+      assert.ok(rateListSrc.includes('const RATE_LIST_SNO_PT = 16;'));
+      assert.ok(rateListSrc.includes('const RATE_LIST_PRICE_PT = 16;'));
+      assert.ok(rateListSrc.includes('const RATE_LIST_UNIT_PT = 16;'));
 
       // 4. Generated PDF starts with %PDF- and savePdfArtifact integrates with native Android bridge cleanly
       const { blob } = createRateListPdfBlob(plan42);
@@ -4234,14 +4264,19 @@ async function runTests(): Promise<void> {
         assert.ok(cssSrc.includes(token), `index.css missing Pearl token ${token}`);
       }
 
-      // Verify both Light and Dark Pearl variable blocks exist cleanly
+      // Verify both Light and Dark Pearl variable blocks exist cleanly and are set to 60% intensity
       const lightPearlStart = cssSrc.indexOf('/* Global Premium Pearl Surface Tokens');
       const darkPearlStart = cssSrc.indexOf(':root.dark {', lightPearlStart);
       assert.ok(lightPearlStart > 0 && darkPearlStart > lightPearlStart);
+      const lightPearlBlock = cssSrc.slice(lightPearlStart, darkPearlStart);
       const darkPearlBlock = cssSrc.slice(darkPearlStart, cssSrc.indexOf('@layer base', darkPearlStart));
+      assert.ok(lightPearlBlock.includes('--khata-pearl-intensity: 0.6;'));
+      assert.ok(darkPearlBlock.includes('--khata-pearl-intensity: 0.6;'));
+      assert.ok(lightPearlBlock.includes('rgba(255, 255, 255, 0.588)'));
       assert.ok(darkPearlBlock.includes('--khata-pearl-card-bg'));
       assert.ok(darkPearlBlock.includes('--khata-pearl-primary-sheen'));
       assert.ok(darkPearlBlock.includes('--khata-pearl-input-shadow'));
+      assert.ok(darkPearlBlock.includes('rgba(255, 255, 255, 0.033)'));
 
       // 2. Semantic UI classes and inputs reference Pearl variables while preserving print output
       for (const cls of [
@@ -4559,6 +4594,72 @@ async function runTests(): Promise<void> {
       assert.equal(receiptGenSrc.includes("ctx.fillStyle = '#047857';\n  ctx.fillRect(0, 0, width, 16);"), false);
       const appSrc = readSrc('src/App.tsx');
       assert.ok(appSrc.includes('resolveThemeReceiptAccentColor('));
+    });
+
+    await test('Subtle Glass Gloss effect applies only to colored interactive controls while keeping Pearl Effect at 60%', async () => {
+      const cssSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/index.css'), 'utf8');
+      const appSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/App.tsx'), 'utf8');
+
+      // Pearl Effect must remain strictly at 60% in both Light and Dark modes
+      const intensityMatches = cssSrc.match(/--khata-pearl-intensity:\s*0\.6;/g) ?? [];
+      assert.equal(intensityMatches.length, 2);
+
+      // Extract the Glass Gloss :root (light) and :root.dark blocks
+      const glossMarker = '/* Subtle Glass Gloss Tokens for Colored Interactive Elements';
+      const glossStart = cssSrc.indexOf(glossMarker);
+      assert.ok(glossStart >= 0, 'Glass Gloss token section should exist');
+      const glossEnd = cssSrc.indexOf('@layer base {', glossStart);
+      assert.ok(glossEnd > glossStart);
+      const glossSection = cssSrc.slice(glossStart, glossEnd);
+
+      const lightBlock = glossSection.match(/:root\s*\{([^}]*)\}/)?.[1] ?? '';
+      const darkBlock = glossSection.match(/:root\.dark\s*\{([^}]*)\}/)?.[1] ?? '';
+      for (const token of [
+        '--khata-glass-gloss-overlay',
+        '--khata-glass-gloss-soft-overlay',
+        '--khata-glass-gloss-band',
+        '--khata-glass-gloss-edge',
+      ]) {
+        assert.ok(lightBlock.includes(token), `Light Glass Gloss block missing ${token}`);
+        assert.ok(darkBlock.includes(token), `Dark Glass Gloss block missing ${token}`);
+      }
+
+      const getClassBlock = (selector: string): string => {
+        const idx = cssSrc.indexOf(`${selector} {`);
+        assert.ok(idx >= 0, `Missing CSS rule ${selector}`);
+        const end = cssSrc.indexOf('}', idx);
+        return cssSrc.slice(idx, end + 1);
+      };
+
+      // Solid colored interactive classes must layer Glass Gloss over Pearl sheen + opaque theme color
+      for (const cls of ['.khata-btn-primary', '.khata-tab-active', '.khata-nav-bubble', '.khata-switch-on']) {
+        const block = getClassBlock(cls);
+        assert.ok(block.includes('background-color: var(--khata-accent);'), `${cls} must keep solid accent background`);
+        assert.ok(block.includes('--khata-glass-gloss-overlay'), `${cls} should apply curved gloss overlay`);
+        assert.ok(block.includes('--khata-glass-gloss-band'), `${cls} should apply horizon gloss band`);
+        assert.ok(block.includes('--khata-glass-gloss-edge'), `${cls} should apply subtle edge depth`);
+        assert.ok(block.includes('--khata-pearl-'), `${cls} must preserve Pearl Effect`);
+        assert.equal(block.includes('backdrop-filter'), false, `${cls} must not blur or become frosted`);
+      }
+
+      // Soft colored interactive controls must layer soft Glass Gloss over Pearl sheen
+      for (const cls of ['.khata-btn-soft', '.khata-option-active']) {
+        const block = getClassBlock(cls);
+        assert.ok(block.includes('background-color: var(--khata-accent-soft);'), `${cls} must keep theme soft color`);
+        assert.ok(block.includes('--khata-glass-gloss-soft-overlay'), `${cls} should apply soft gloss overlay`);
+        assert.ok(block.includes('--khata-pearl-'), `${cls} must preserve Pearl Effect`);
+        assert.equal(block.includes('backdrop-filter'), false, `${cls} must not become frosted`);
+      }
+
+      // Non-target / plain / content surfaces must NOT receive Glass Gloss
+      for (const cls of ['.khata-card', '.khata-card-interactive', '.khata-surface-muted', '.khata-header', '.khata-nav-pill', '.khata-badge-accent']) {
+        const block = getClassBlock(cls);
+        assert.equal(block.includes('--khata-glass-gloss-'), false, `${cls} must not receive Glass Gloss`);
+      }
+
+      // Dynamic sliding bottom navigation bubble remains intact
+      assert.ok(appSrc.includes('khata-nav-bubble'));
+      assert.ok(appSrc.includes('translateX(${activeNavIndex * 100}%)'));
     });
 
     console.log(`\nAll ${passed} KhataPOS automated tests passed!`);
