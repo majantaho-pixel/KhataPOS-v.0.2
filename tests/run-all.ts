@@ -4662,6 +4662,154 @@ async function runTests(): Promise<void> {
       assert.ok(appSrc.includes('translateX(${activeNavIndex * 100}%)'));
     });
 
+    await test('Medium Glass Gloss Logo preserves original artwork across internal logos, favicon, and all 7 Android dynamic launcher icons', async () => {
+      const readSrc = (rel: string) => fs.readFileSync(path.resolve(process.cwd(), rel), 'utf8');
+      const cssSrc = readSrc('src/index.css');
+      const splashSrc = readSrc('src/components/SplashLogo.tsx');
+      const faviconSrc = readSrc('public/icon.svg');
+
+      // 1. Pearl Effect stays strictly at 60% and Logo Medium Glass Gloss tokens are independent
+      assert.equal((cssSrc.match(/--khata-pearl-intensity:\s*0\.6;/g) ?? []).length, 2);
+      for (const token of [
+        '--khata-logo-gloss-intensity: 0.55;',
+        '--khata-logo-gloss-top-opacity: 0.44;',
+        '--khata-logo-gloss-mid-opacity: 0.16;',
+        '--khata-logo-gloss-horizon-opacity: 0.22;',
+        '--khata-logo-gloss-sheen-opacity: 0.1;',
+        '--khata-logo-gloss-depth-opacity: 0.18;',
+        '--khata-logo-gloss-rim-top: 0.52;',
+        '--khata-logo-gloss-rim-bottom: 0.16;',
+      ]) {
+        assert.ok(cssSrc.includes(token), `Missing independent logo gloss token: ${token}`);
+      }
+
+      // 2. Reusable LogoGlossDefs + LogoGlossSurface shared across BrandMark & SplashLogo with unique IDs
+      assert.ok(splashSrc.includes('const LogoGlossDefs:'));
+      assert.ok(splashSrc.includes('const LogoGlossSurface:'));
+      assert.equal((splashSrc.match(/<LogoGlossDefs idPrefix=\{idPrefix\} \/>/g) ?? []).length, 2);
+      assert.equal((splashSrc.match(/<LogoGlossSurface idPrefix=\{idPrefix\} \/>/g) ?? []).length, 2);
+      assert.equal((splashSrc.match(/React\.useId\(\)/g) ?? []).length, 2);
+
+      // Original logo geometry paths must remain 100% unchanged (2 occurrences each: BrandMark + SplashLogo)
+      assert.equal(
+        (splashSrc.match(/M16 23c5\.5 0 11 1\.3 16 4 5-2\.7 10\.5-4 16-4v22c-5\.5 0-11 1\.2-16 3\.5C27 46\.2 21\.5 45 16 45V23z/g) ?? []).length,
+        2
+      );
+      assert.equal(
+        (splashSrc.match(/M24 14h16a2\.5 2\.5 0 0 1 2\.5 2\.5V33l-2\.6-2-2\.6 2-2\.6-2-2\.7 2-2\.6-2-2\.6 2-2\.8-2V16\.5A2\.5 2\.5 0 0 1 24 14z/g) ?? []).length,
+        2
+      );
+      assert.equal((splashSrc.match(/d="M41\.2 44l1\.9 1\.9 3\.7-3\.7"/g) ?? []).length, 2);
+
+      // 3. Favicon SVG includes matching Medium Glass Gloss behind original artwork
+      assert.ok(faviconSrc.includes('id="kp-gloss-dome"'));
+      assert.ok(faviconSrc.includes('id="kp-gloss-horizon"'));
+      assert.ok(faviconSrc.includes('id="kp-gloss-depth"'));
+      assert.ok(faviconSrc.includes('id="kp-gloss-rim"'));
+      assert.ok(faviconSrc.includes('clip-path="url(#kp-clip)"'));
+      assert.ok(faviconSrc.includes('M126 176c44 0 88 10 130 30'));
+
+      // 4. Shared Android Medium Glass Gloss overlay & default Emerald adaptive vector icon
+      const glossOverlay = readSrc('android/app/src/main/res/drawable/ic_launcher_gloss_overlay.xml');
+      const glossArc = readSrc('android/app/src/main/res/drawable/ic_launcher_gloss_arc.xml');
+      assert.ok(glossOverlay.includes('android:type="radial"'));
+      assert.ok(glossOverlay.includes('android:gradientRadius="56%"'));
+      assert.ok(glossOverlay.includes('android:angle="270"'));
+      assert.ok(glossOverlay.includes('@drawable/ic_launcher_gloss_arc'));
+      assert.ok(glossArc.includes('<vector'));
+      assert.ok(glossArc.includes('android:fillColor="#12FFFFFF"'));
+
+      for (const mipmapXmlPath of [
+        'android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml',
+        'android/app/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml',
+        'android/app/src/main/res/mipmap-anydpi/ic_launcher.xml',
+        'android/app/src/main/res/mipmap-anydpi/ic_launcher_round.xml',
+      ]) {
+        const xml = readSrc(mipmapXmlPath);
+        assert.ok(xml.includes('@drawable/ic_launcher_bg_default'), `${mipmapXmlPath} should use vector default bg`);
+        assert.ok(xml.includes('@drawable/ic_launcher_fg_default'), `${mipmapXmlPath} should use vector default fg`);
+      }
+
+      // All 7 theme launcher icons keep original theme gradients + shared Medium Glass Gloss overlay + exact vector artwork
+      for (const theme of ['default', 'blue', 'violet', 'gold', 'turquoise', 'midnight', 'cream']) {
+        const bgXml = readSrc(`android/app/src/main/res/drawable/ic_launcher_bg_${theme}.xml`);
+        const fgXml = readSrc(`android/app/src/main/res/drawable/ic_launcher_fg_${theme}.xml`);
+        assert.ok(bgXml.includes('<layer-list'), `${theme} bg should use layer-list`);
+        assert.ok(bgXml.includes('android:angle="315"'), `${theme} bg should preserve original diagonal gradient`);
+        assert.ok(bgXml.includes('@drawable/ic_launcher_gloss_overlay'), `${theme} bg should apply shared gloss overlay`);
+        assert.ok(fgXml.includes('M16,23c5.5,0 11,1.3 16,4'), `${theme} fg should preserve exact open-book geometry`);
+        assert.ok(fgXml.includes('M24,14h16a2.5,2.5'), `${theme} fg should preserve exact receipt strip geometry`);
+        assert.ok(fgXml.includes('M41.2,44l1.9,1.9 3.7,-3.7'), `${theme} fg should preserve exact checkmark geometry`);
+      }
+    });
+
+    await test('Interactive colored buttons remove outer glow/bloom and apply refined theme-aware glass edge highlights', async () => {
+      const cssSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/index.css'), 'utf8');
+
+      // Pearl Effect remains strictly at 60% in both Light & Dark modes
+      assert.equal((cssSrc.match(/--khata-pearl-intensity:\s*0\.6;/g) ?? []).length, 2);
+
+      // No colored outer glow (--khata-accent-ring) in primary button shadows
+      const primaryShadowLines = cssSrc
+        .split('\n')
+        .filter((line) => line.includes('--khata-pearl-primary-shadow:'));
+      assert.equal(primaryShadowLines.length, 2);
+      for (const line of primaryShadowLines) {
+        assert.equal(line.includes('--khata-accent-ring'), false, 'Primary button shadow must not emit colored outer glow');
+      }
+
+      // Glass edge tokens define crisp inset specular top, lower bevel, and theme-aware inner rim
+      const edgeLines = cssSrc
+        .split('\n')
+        .filter((line) => line.includes('--khata-glass-gloss-edge:'));
+      assert.equal(edgeLines.length, 2);
+      for (const line of edgeLines) {
+        assert.ok(line.includes('inset 0 1px 0 rgba(255, 255, 255,'), 'Must include crisp top specular edge');
+        assert.ok(line.includes('inset 0 -1px 0 rgba(0, 0, 0,'), 'Must include restrained bottom bevel');
+        assert.ok(line.includes('var(--khata-accent-border)'), 'Must include theme-aware inner glass edge');
+        assert.equal(line.includes('--khata-accent-ring'), false, 'Must not emit colored outer bloom');
+      }
+
+      const softEdgeLines = cssSrc
+        .split('\n')
+        .filter((line) => line.includes('--khata-glass-gloss-soft-edge:'));
+      assert.equal(softEdgeLines.length, 2);
+
+      const getClassBlock = (selector: string): string => {
+        const idx = cssSrc.indexOf(`${selector} {`);
+        assert.ok(idx >= 0, `Missing CSS rule ${selector}`);
+        const end = cssSrc.indexOf('}', idx);
+        return cssSrc.slice(idx, end + 1);
+      };
+
+      // Button/tab/nav/switch/calc classes must NOT use colored outer glow (--khata-accent-ring)
+      for (const cls of [
+        '.khata-btn-primary',
+        '.khata-btn-soft',
+        '.khata-tab-active',
+        '.khata-option-active',
+        '.khata-switch-on',
+        '.khata-nav-bubble',
+        '.khata-calc-key-op',
+        '.khata-calc-key-eq',
+      ]) {
+        const block = getClassBlock(cls);
+        assert.equal(block.includes('--khata-accent-ring'), false, `${cls} must not emit colored outer glow`);
+      }
+
+      // Soft controls apply --khata-glass-gloss-soft-edge
+      assert.ok(getClassBlock('.khata-btn-soft').includes('--khata-glass-gloss-soft-edge'));
+      assert.ok(getClassBlock('.khata-option-active').includes('--khata-glass-gloss-soft-edge'));
+
+      // Solid controls keep solid gloss overlay + band + crisp edge
+      for (const cls of ['.khata-btn-primary', '.khata-tab-active', '.khata-nav-bubble', '.khata-switch-on']) {
+        const block = getClassBlock(cls);
+        assert.ok(block.includes('--khata-glass-gloss-overlay'));
+        assert.ok(block.includes('--khata-glass-gloss-band'));
+        assert.ok(block.includes('--khata-glass-gloss-edge'));
+      }
+    });
+
     console.log(`\nAll ${passed} KhataPOS automated tests passed!`);
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));

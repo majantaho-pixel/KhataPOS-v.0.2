@@ -488,7 +488,7 @@
   --khata-pearl-input-shadow: inset 0 1.5px 3px rgba(15, 23, 42, 0.027), inset 0 -1px 0 rgba(255, 255, 255, 0.552), 0 1px 2px rgba(15, 23, 42, 0.03);
   --khata-pearl-header-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.552), 0 4px 16px -6px rgba(15, 23, 42, 0.08);
   --khata-pearl-nav-shadow: inset 0 1.5px 0 rgba(255, 255, 255, 0.576), inset 0 -1px 0 rgba(15, 23, 42, 0.024), var(--khata-nav-pill-shadow);
-  --khata-pearl-primary-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.27), inset 0 0 0 1px rgba(255, 255, 255, 0.096), 0 5px 15px -3px var(--khata-accent-ring), 0 1px 3px rgba(15, 23, 42, 0.08);
+  --khata-pearl-primary-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.27), inset 0 0 0 1px rgba(255, 255, 255, 0.096), 0 2px 4px -1px rgba(15, 23, 42, 0.14), 0 1px 2px rgba(15, 23, 42, 0.08);
   --khata-pearl-soft-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.528), inset 0 -1px 0 rgba(15, 23, 42, 0.021), 0 1px 3px rgba(15, 23, 42, 0.04);
   --khata-pearl-badge-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.432), 0 1px 2px rgba(15, 23, 42, 0.03);
 }
@@ -508,7 +508,7 @@
   --khata-pearl-input-shadow: inset 0 1.5px 4px rgba(0, 0, 0, 0.204), inset 0 -1px 0 rgba(255, 255, 255, 0.033), 0 1px 2px rgba(0, 0, 0, 0.22);
   --khata-pearl-header-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.045), 0 6px 20px -6px rgba(0, 0, 0, 0.55);
   --khata-pearl-nav-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), inset 0 -1px 0 rgba(0, 0, 0, 0.21), var(--khata-nav-pill-shadow);
-  --khata-pearl-primary-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.168), inset 0 0 0 1px rgba(255, 255, 255, 0.06), 0 6px 18px -4px var(--khata-accent-ring), 0 2px 5px rgba(0, 0, 0, 0.35);
+  --khata-pearl-primary-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.168), inset 0 0 0 1px rgba(255, 255, 255, 0.06), 0 2px 6px -1px rgba(0, 0, 0, 0.42), 0 1px 2px rgba(0, 0, 0, 0.28);
   --khata-pearl-soft-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.054), inset 0 -1px 0 rgba(0, 0, 0, 0.144), 0 2px 6px rgba(0, 0, 0, 0.25);
   --khata-pearl-badge-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.048), 0 1px 3px rgba(0, 0, 0, 0.22);
 }
@@ -518,14 +518,28 @@
   --khata-glass-gloss-overlay: radial-gradient(125% 90% at 50% -18%, rgba(255, 255, 255, 0.36) 0%, rgba(255, 255, 255, 0.14) 40%, rgba(255, 255, 255, 0) 64%);
   --khata-glass-gloss-soft-overlay: radial-gradient(120% 85% at 50% -16%, rgba(255, 255, 255, 0.52) 0%, rgba(255, 255, 255, 0.18) 42%, rgba(255, 255, 255, 0) 66%);
   --khata-glass-gloss-band: linear-gradient(180deg, rgba(255, 255, 255, 0.2) 0%, rgba(255, 255, 255, 0.06) 46%, rgba(255, 255, 255, 0) 49%, rgba(0, 0, 0, 0.06) 100%);
-  --khata-glass-gloss-edge: inset 0 1px 0 rgba(255, 255, 255, 0.42), inset 0 -1px 0 rgba(0, 0, 0, 0.12);
+  --khata-glass-gloss-edge: inset 0 1px 0 rgba(255, 255, 255, 0.52), inset 0 2px 3px -2px rgba(255, 255, 255, 0.34), inset 0 -1px 0 rgba(0, 0, 0, 0.18), inset 0 0 0 1px rgba(255, 255, 255, 0.22), inset 0 0 0 1.5px var(--khata-accent-border);
+  --khata-glass-gloss-soft-edge: inset 0 1px 0 rgba(255, 255, 255, 0.68), inset 0 0 0 1px rgba(255, 255, 255, 0.28), inset 0 -1px 0 rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.06);
 }
 
 :root.dark {
   --khata-glass-gloss-overlay: radial-gradient(125% 90% at 50% -18%, rgba(255, 255, 255, 0.26) 0%, rgba(255, 255, 255, 0.1) 40%, rgba(255, 255, 255, 0) 64%);
   --khata-glass-gloss-soft-overlay: radial-gradient(120% 85% at 50% -16%, rgba(255, 255, 255, 0.14) 0%, rgba(255, 255, 255, 0.05) 42%, rgba(255, 255, 255, 0) 66%);
   --khata-glass-gloss-band: linear-gradient(180deg, rgba(255, 255, 255, 0.14) 0%, rgba(255, 255, 255, 0.04) 46%, rgba(255, 255, 255, 0) 49%, rgba(0, 0, 0, 0.14) 100%);
-  --khata-glass-gloss-edge: inset 0 1px 0 rgba(255, 255, 255, 0.3), inset 0 -1px 0 rgba(0, 0, 0, 0.22);
+  --khata-glass-gloss-edge: inset 0 1px 0 rgba(255, 255, 255, 0.38), inset 0 2px 3px -2px rgba(255, 255, 255, 0.22), inset 0 -1px 0 rgba(0, 0, 0, 0.3), inset 0 0 0 1px rgba(255, 255, 255, 0.18), inset 0 0 0 1.5px var(--khata-accent-border);
+  --khata-glass-gloss-soft-edge: inset 0 1px 0 rgba(255, 255, 255, 0.2), inset 0 0 0 1px var(--khata-accent-border), inset 0 -1px 0 rgba(0, 0, 0, 0.24), 0 1px 3px rgba(0, 0, 0, 0.28);
+}
+
+/* Dedicated Medium-Intensity Glass Gloss Tokens for KhataPOS Logo (Independent of 60% Pearl Effect) */
+:root {
+  --khata-logo-gloss-intensity: 0.55;
+  --khata-logo-gloss-top-opacity: 0.44;
+  --khata-logo-gloss-mid-opacity: 0.16;
+  --khata-logo-gloss-horizon-opacity: 0.22;
+  --khata-logo-gloss-sheen-opacity: 0.1;
+  --khata-logo-gloss-depth-opacity: 0.18;
+  --khata-logo-gloss-rim-top: 0.52;
+  --khata-logo-gloss-rim-bottom: 0.16;
 }
 
 @layer base {
@@ -659,7 +673,7 @@ html.dark a.khata-surface-muted:hover {
   background-image: var(--khata-glass-gloss-soft-overlay), var(--khata-pearl-soft-sheen);
   color: var(--khata-accent-text);
   border-color: var(--khata-accent-border);
-  box-shadow: var(--khata-pearl-soft-shadow);
+  box-shadow: var(--khata-glass-gloss-soft-edge), var(--khata-pearl-soft-shadow);
 }
 
 .khata-btn-soft:hover {
@@ -691,7 +705,7 @@ html.dark a.khata-surface-muted:hover {
   background-color: var(--khata-accent-soft);
   background-image: var(--khata-glass-gloss-soft-overlay), var(--khata-pearl-soft-sheen);
   color: var(--khata-accent-text);
-  box-shadow: 0 0 0 1px var(--khata-accent-ring), var(--khata-pearl-soft-shadow);
+  box-shadow: var(--khata-glass-gloss-soft-edge), var(--khata-pearl-soft-shadow);
 }
 
 .khata-switch-on {
@@ -869,8 +883,9 @@ html.dark .khata-calc-key-clear:hover {
   border: 1px solid var(--khata-accent-border);
   color: var(--khata-accent-text);
   box-shadow:
-    0 4px 10px -4px var(--khata-accent-ring),
-    inset 0 1px 0 rgba(255, 255, 255, 0.72);
+    inset 0 1px 0 rgba(255, 255, 255, 0.72),
+    inset 0 -1px 0 rgba(15, 23, 42, 0.06),
+    0 1px 3px rgba(15, 23, 42, 0.08);
   transition: transform 120ms ease, background-color 140ms ease, filter 140ms ease;
 }
 
@@ -896,8 +911,11 @@ html.dark .khata-calc-key-op:hover {
   color: #ffffff;
   border: 1px solid rgba(255, 255, 255, 0.28);
   box-shadow:
-    0 10px 22px -6px var(--khata-accent-ring),
-    inset 0 1px 1px rgba(255, 255, 255, 0.36);
+    inset 0 1px 0 rgba(255, 255, 255, 0.44),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.2),
+    inset 0 0 0 1px var(--khata-accent-border),
+    0 2px 5px -1px rgba(15, 23, 42, 0.18),
+    0 1px 2px rgba(15, 23, 42, 0.1);
   transition: transform 120ms ease, filter 140ms ease, box-shadow 140ms ease;
 }
 

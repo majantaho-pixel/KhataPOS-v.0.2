@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Soft upper-surface radial glass reflection (Medium intensity) -->
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:type="radial"
+                android:centerX="0.5"
+                android:centerY="0.22"
+                android:gradientRadius="56%"
+                android:startColor="#52FFFFFF"
+                android:centerColor="#1EFFFFFF"
+                android:endColor="#00FFFFFF" />
+        </shape>
+    </item>
+    <!-- Smooth top-to-bottom glossy depth balance -->
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:type="linear"
+                android:angle="270"
+                android:startColor="#1FFFFFFF"
+                android:centerColor="#00FFFFFF"
+                android:centerY="0.52"
+                android:endColor="#2B000000" />
+        </shape>
+    </item>
+    <!-- Gentle curved upper glass reflection contour -->
+    <item android:drawable="@drawable/ic_launcher_gloss_arc" />
+</layer-list>
