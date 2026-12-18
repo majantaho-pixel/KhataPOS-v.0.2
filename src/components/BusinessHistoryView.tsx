@@ -1,6 +1,7 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { Receipt, Search, ArrowUpDown, Calendar, X } from 'lucide-react';
 import { Bill, Customer } from '../types';
+import { formatPaymentModeLabel } from '../utils/ledgerAccounting';
 
 interface BusinessHistoryViewProps {
   bills: Bill[];
@@ -108,7 +109,8 @@ export const BusinessHistoryView: React.FC<BusinessHistoryViewProps> = ({
         const hit =
           b.id.toLowerCase().includes(q) ||
           b.customerName.toLowerCase().includes(q) ||
-          b.paymentMode.toLowerCase().includes(q);
+          b.paymentMode.toLowerCase().includes(q) ||
+          formatPaymentModeLabel(b.paymentMode).toLowerCase().includes(q);
         if (!hit) return false;
       }
 
@@ -285,7 +287,7 @@ export const BusinessHistoryView: React.FC<BusinessHistoryViewProps> = ({
                       {formatExactDateTime(b.date)}
                     </div>
                     <div className="text-[11px] text-slate-400 dark:text-slate-500 mt-0.5 tabular-nums">
-                      {b.items.length} {b.items.length === 1 ? 'item' : 'items'} · Mode: {b.paymentMode}
+                      {b.items.length} {b.items.length === 1 ? 'item' : 'items'} · Mode: {formatPaymentModeLabel(b.paymentMode)}
                     </div>
                   </div>
                 </div>

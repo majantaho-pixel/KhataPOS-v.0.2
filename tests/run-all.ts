@@ -4,9 +4,13 @@ import os from 'node:os';
 import path from 'node:path';
 import type { AddressInfo } from 'node:net';
 import {
+  buildCheckoutLedgerEntries,
   computeLedgerAccounting,
   deleteCustomerLedgerEntry,
+  formatPaymentModeLabel,
   getCustomerLatestTransactionInfo,
+  getLedgerEntryDisplayTitle,
+  isSettledSaleLedgerEntry,
   roundCurrency,
   roundWeightKg,
   sortCustomersByLatestTransaction,
@@ -58,6 +62,7 @@ import {
 } from '../server/config.ts';
 import { LocalFilesystemStorageProvider } from '../server/storage/localProvider.ts';
 import { GcsStorageProvider } from '../server/storage/gcsProvider.ts';
+import { renderSharedLedgerHtml } from '../server/portalHtml.ts';
 import { PostgresDatabaseProvider } from '../server/db/postgresProvider.ts';
 import { ConfiguredSmsProvider, type SmsProvider } from '../server/sms/provider.ts';
 import {
@@ -5033,6 +5038,271 @@ async function runTests(): Promise<void> {
       assert.ok(appSrc.includes('onReorderCustomOrder={handleUpdateCustomProductOrder}'));
       assert.ok(khataViewSrc.includes('onChangePosSortMode={onChangePosSortMode}'));
       assert.ok(khataViewSrc.includes('onReorderCustomOrder={onReorderCustomOrder}'));
+    });
+
+    await test('Targeted Billing UI reorder, payment button labels, and settled Cash Sale / Account Sale Khata logic', async () => {
+      const readSrc = (rel: string) => fs.readFileSync(path.resolve(process.cwd(), rel), 'utf8');
+      const billingListSrc = readSrc('src/components/BillingProductList.tsx');
+      const cartPanelSrc = readSrc('src/components/CartPanel.tsx');
+      const khataViewSrc = readSrc('src/components/KhataView.tsx');
+      const receiptModalSrc = readSrc('src/components/ReceiptModal.tsx');
+      const receiptGenSrc = readSrc('src/utils/receiptGenerator.ts');
+      const businessHistorySrc = readSrc('src/components/BusinessHistoryView.tsx');
+      const appSrc = readSrc('src/App.tsx');
+
+      // 1. Billing control vertical order: Search -> Sort -> Category -> Rate List PDF -> Product Grid
+      const searchIdx = billingListSrc.indexOf('{/* 1. Search bar */}');
+      const sortIdx = billingListSrc.indexOf('{/* 2. Sorting bar */}');
+      const categoryIdx = billingListSrc.indexOf('{/* 3. Product category bar */}');
+      const rateListIdx = billingListSrc.indexOf('{/* 4. Existing Rate List PDF button */}');
+      const gridIdx = billingListSrc.indexOf('ref={gridRef}');
+      assert.ok(searchIdx > 0 && sortIdx > searchIdx && categoryIdx > sortIdx && rateListIdx > categoryIdx && gridIdx > rateListIdx);
+
+      // 2. Payment button display labels & underlying PaymentMode preservation
+      assert.equal(formatPaymentModeLabel('Cash'), 'Cash by Hand');
+      assert.equal(formatPaymentModeLabel('Online'), 'In Account');
+      assert.equal(formatPaymentModeLabel('Udhar'), 'Udhar (Khata)');
+      assert.ok(cartPanelSrc.includes('formatPaymentModeLabel(mode)'));
+      assert.equal(cartPanelSrc.includes('JazzCash / Bank'), false);
+      assert.ok(receiptModalSrc.includes('formatPaymentModeLabel(bill.paymentMode)'));
+      assert.ok(businessHistorySrc.includes('formatPaymentModeLabel(b.paymentMode)'));
+      assert.ok(receiptGenSrc.includes("modeBadge: 'CASH BY HAND · PAID'"));
+      assert.ok(receiptGenSrc.includes("modeBadge: 'IN ACCOUNT · PAID'"));
+      assert.ok(appSrc.includes('buildCheckoutLedgerEntries({'));
+      assert.ok(khataViewSrc.includes('getLedgerEntryDisplayTitle(entry)'));
+
+      // 3. Transaction logic with existing Udhar customer (initial balance = Rs. 1,000 DEBIT)
+      const baseUdharEntry: LedgerEntry = {
+        id: 'tx_prev_udhar',
+        type: 'bill',
+        date: '2026-12-17T10:00:00.000Z',
+        amount: 1000,
+        billId: 'B-900',
+        paymentMode: 'Udhar',
+        entrySource: 'pos_bill',
+        items: [{ name: 'Atta', qtyLabel: '5 kg', total: 1000 }],
+      };
+      const baseAcc = computeLedgerAccounting([baseUdharEntry]);
+      assert.equal(baseAcc.netBalance, 1000);
+      assert.equal(baseAcc.totalSupplied, 1000);
+      assert.equal(baseAcc.totalPayments, 0);
+
+      // A. Cash by Hand bill for Rs. 450 -> 1 Cash Sale entry, no Udhar, no Payment Received, balance stays Rs. 1,000
+      const cashEntries = buildCheckoutLedgerEntries({
+        billId: 'B-901',
+        dateIso: '2026-12-18T08:00:00.000Z',
+        paymentMode: 'Cash',
+        total: 450,
+        paidAmount: 450,
+        items: [{ name: 'Sugar', qtyLabel: '2 kg', total: 450 }],
+        billEntryId: 'l_cash_901',
+        attachmentId: 'att_l_cash_901',
+        paymentEntryId: 'p_should_not_exist_901',
+        themeAccentColor: '#059669',
+      });
+      assert.equal(cashEntries.length, 1);
+      assert.equal(cashEntries[0].entrySource, 'cash_sale');
+      assert.equal(cashEntries[0].paymentMode, 'Cash');
+      assert.equal(cashEntries[0].attachmentId, 'att_l_cash_901');
+      assert.equal(isSettledSaleLedgerEntry(cashEntries[0]), true);
+      assert.equal(getLedgerEntryDisplayTitle(cashEntries[0]), 'Cash Sale');
+      assert.equal(cashEntries.some((e) => e.type === 'payment'), false);
+
+      const afterCashAcc = computeLedgerAccounting([...cashEntries, baseUdharEntry]);
+      assert.equal(afterCashAcc.netBalance, 1000);
+      assert.equal(afterCashAcc.totalSupplied, 1000);
+      assert.equal(afterCashAcc.totalPayments, 0);
+      assert.equal(afterCashAcc.computedLedger[0].runningNetBalance, 1000);
+
+      // B. In Account bill for Rs. 600 -> 1 Account Sale entry, no Udhar, no Payment Received, balance stays Rs. 1,000
+      const accountEntries = buildCheckoutLedgerEntries({
+        billId: 'B-902',
+        dateIso: '2026-12-18T09:00:00.000Z',
+        paymentMode: 'Online',
+        total: 600,
+        paidAmount: 600,
+        items: [{ name: 'Oil', qtyLabel: '1 ltr', total: 600 }],
+        billEntryId: 'l_acc_902',
+        attachmentId: 'att_l_acc_902',
+        paymentEntryId: 'p_should_not_exist_902',
+      });
+      assert.equal(accountEntries.length, 1);
+      assert.equal(accountEntries[0].entrySource, 'account_sale');
+      assert.equal(accountEntries[0].paymentMode, 'Online');
+      assert.equal(accountEntries[0].attachmentId, 'att_l_acc_902');
+      assert.equal(isSettledSaleLedgerEntry(accountEntries[0]), true);
+      assert.equal(getLedgerEntryDisplayTitle(accountEntries[0]), 'Account Sale');
+      assert.equal(accountEntries.some((e) => e.type === 'payment'), false);
+
+      const afterAccountAcc = computeLedgerAccounting([
+        ...accountEntries,
+        ...cashEntries,
+        baseUdharEntry,
+      ]);
+      assert.equal(afterAccountAcc.netBalance, 1000);
+      assert.equal(afterAccountAcc.totalSupplied, 1000);
+      assert.equal(afterAccountAcc.totalPayments, 0);
+
+      // C. Udhar (Khata) bill for Rs. 500 -> exactly 1 Ration Taken (Udhar), balance becomes Rs. 1,500
+      const udharEntries = buildCheckoutLedgerEntries({
+        billId: 'B-903',
+        dateIso: '2026-12-18T10:00:00.000Z',
+        paymentMode: 'Udhar',
+        total: 500,
+        paidAmount: 0,
+        items: [{ name: 'Tea', qtyLabel: '1 pkt', total: 500 }],
+        billEntryId: 'l_udhar_903',
+        attachmentId: 'att_l_udhar_903',
+        paymentEntryId: 'p_should_not_exist_903',
+      });
+      assert.equal(udharEntries.length, 1);
+      assert.equal(udharEntries[0].entrySource, 'pos_bill');
+      assert.equal(udharEntries[0].paymentMode, 'Udhar');
+      assert.equal(getLedgerEntryDisplayTitle(udharEntries[0]), 'Ration Taken (Udhar)');
+      assert.equal(udharEntries.some((e) => e.type === 'payment'), false);
+
+      // D. Genuine Receive Cash repayment for Rs. 700 -> reduces balance from 1,500 to 800
+      const receiveCashEntry: LedgerEntry = {
+        id: 'p_repay_904',
+        type: 'payment',
+        date: '2026-12-18T11:00:00.000Z',
+        amount: 700,
+        note: 'Cash received',
+      };
+      const fullLedger = [
+        receiveCashEntry,
+        ...udharEntries,
+        ...accountEntries,
+        ...cashEntries,
+        baseUdharEntry,
+      ];
+      const fullAcc = computeLedgerAccounting(fullLedger);
+      assert.equal(fullAcc.totalSupplied, 1500); // 1000 + 500 (excludes 450 cash + 600 account)
+      assert.equal(fullAcc.totalPayments, 700); // only genuine Receive Cash
+      assert.equal(fullAcc.netBalance, 800);
+
+      // Records summary counts Cash/Online settled sales ONCE (no double-count, no missed revenue)
+      const nowMs = Date.parse('2026-12-18T12:00:00.000Z');
+      const testBills: Bill[] = [
+        { id: 'B-900', date: '2026-12-17T10:00:00.000Z', paymentMode: 'Udhar', customerId: 'c_s1', customerName: 'Ali', total: 1000, paidAmount: 0, status: 'completed', items: [] },
+        { id: 'B-901', date: '2026-12-18T08:00:00.000Z', paymentMode: 'Cash', customerId: 'c_s1', customerName: 'Ali', total: 450, paidAmount: 450, status: 'completed', items: [] },
+        { id: 'B-902', date: '2026-12-18T09:00:00.000Z', paymentMode: 'Online', customerId: 'c_s1', customerName: 'Ali', total: 600, paidAmount: 600, status: 'completed', items: [] },
+        { id: 'B-903', date: '2026-12-18T10:00:00.000Z', paymentMode: 'Udhar', customerId: 'c_s1', customerName: 'Ali', total: 500, paidAmount: 0, status: 'completed', items: [] },
+      ];
+      const testCustomer: Customer = {
+        id: 'c_s1',
+        name: 'Ali',
+        phone: '03001234567',
+        balance: fullAcc.netBalance,
+        portalCode: 'ALI-901',
+        ledger: fullLedger,
+      };
+      const todayMetrics = computeRecordsSummary(testBills, [testCustomer], 'today', nowMs);
+      assert.equal(todayMetrics.totalDigitalSales, 450 + 600 + 500);
+      assert.equal(todayMetrics.cashOnlineCollected, 450 + 600 + 700);
+      assert.equal(todayMetrics.totalOutstandingUdhar, 800);
+
+      // Receipt snapshot reconstruction preserves Cash / Online paymentMode & paidAmount even without bill row
+      const cashSnap = buildBillSnapshotForLedgerEntry({
+        customer: testCustomer,
+        entry: cashEntries[0],
+        bill: null,
+      });
+      assert.equal(cashSnap.paymentMode, 'Cash');
+      assert.equal(cashSnap.paidAmount, 450);
+
+      const accountSnap = buildBillSnapshotForLedgerEntry({
+        customer: testCustomer,
+        entry: accountEntries[0],
+        bill: null,
+      });
+      assert.equal(accountSnap.paymentMode, 'Online');
+      assert.equal(accountSnap.paidAmount, 600);
+
+      // Edit settled Cash Sale invoice -> bill & paidAmount update to 550, customer balance stays 800 (difference = 0)
+      const editRes = applyEditedInvoiceUpdate({
+        customers: [testCustomer],
+        bills: testBills,
+        customerId: testCustomer.id,
+        entryId: cashEntries[0].id,
+        editedLines: [{ lineId: 'ln1', name: 'Sugar', type: 'loose', qty: 2.5, unit: 'kg', rate: 220 }],
+      });
+      assert.equal(editRes.ok, true);
+      assert.equal(editRes.newTotal, 550);
+      assert.equal(editRes.difference, 0);
+      assert.equal(editRes.updatedBill?.paidAmount, 550);
+      assert.equal(editRes.updatedBill?.paymentMode, 'Cash');
+      assert.equal(editRes.updatedEntry?.entrySource, 'cash_sale');
+      assert.equal(editRes.updatedCustomer?.balance, 800);
+
+      // Delete settled Account Sale entry -> customer balance stays 800
+      const delRes = deleteCustomerLedgerEntry(editRes.updatedCustomer!.ledger, accountEntries[0].id);
+      assert.equal(delRes.found, true);
+      assert.equal(delRes.accounting.netBalance, 800);
+
+      // Backup validation, normalizeKiranaState, SQLite sync & shared portal HTML preserve settled sales
+      const stateToPersist = createEmptyStoreState();
+      stateToPersist.customers = [testCustomer];
+      stateToPersist.bills = testBills;
+      const validatedBackup = validateBackupData(stateToPersist);
+      assert.equal(validatedBackup.ok, true);
+      const normalizedState = normalizeKiranaState(stateToPersist, false);
+      assert.equal(normalizedState.customers[0].balance, 800);
+      assert.equal(
+        normalizedState.customers[0].ledger.find((e) => e.id === cashEntries[0].id)?.entrySource,
+        'cash_sale'
+      );
+
+      const syncRes = await fetch(`${baseUrl}/api/sync`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Idempotency-Key': 'sync_settled_sales_1' },
+        body: JSON.stringify({
+          shopName: 'Settled Sale Store',
+          products: [],
+          customers: normalizedState.customers,
+          bills: normalizedState.bills,
+        }),
+      });
+      assert.equal(syncRes.status, 200);
+      const syncMeta = await syncRes.json();
+      const restoreRes = await fetch(`${baseUrl}/api/store/restore`, {
+        headers: {
+          'X-Store-Id': syncMeta.storeId,
+          Authorization: `Bearer ${syncMeta.syncSecret}`,
+        },
+      });
+      assert.equal(restoreRes.status, 200);
+      const { restore } = await restoreRes.json();
+      const restoredCust = restore.customers.find((c: Customer) => c.id === 'c_s1');
+      assert.equal(restoredCust.balance, 800);
+      assert.equal(restoredCust.ledger.filter((e: LedgerEntry) => e.billId === 'B-901').length, 1);
+      assert.equal(restoredCust.ledger.filter((e: LedgerEntry) => e.billId === 'B-902').length, 1);
+      assert.equal(
+        restoredCust.ledger.find((e: LedgerEntry) => e.billId === 'B-901')?.entrySource,
+        'cash_sale'
+      );
+      assert.equal(
+        restoredCust.ledger.find((e: LedgerEntry) => e.billId === 'B-902')?.entrySource,
+        'account_sale'
+      );
+
+      const portalHtml = renderSharedLedgerHtml({
+        record: {
+          storeId: syncMeta.storeId,
+          businessName: 'Settled Sale Store',
+          customerId: testCustomer.id,
+          customerName: testCustomer.name,
+          portalCode: testCustomer.portalCode,
+          ledger: fullLedger,
+          availableAttachmentIds: [],
+          lastSynced: '2026-12-18T12:00:00.000Z',
+        },
+        token: 'tok_settled_test',
+        baseUrl,
+      });
+      assert.ok(portalHtml.includes('Cash Sale'));
+      assert.ok(portalHtml.includes('Account Sale'));
+      assert.ok(portalHtml.includes('type-settled'));
     });
 
     console.log(`\nAll ${passed} KhataPOS automated tests passed!`);

@@ -11,6 +11,7 @@ import type {
 } from '../types.ts';
 import {
   computeCustomerAccounting,
+  isSettledSaleLedgerEntry,
   roundCurrency,
   roundWeightKg,
 } from './ledgerAccounting.ts';
@@ -208,7 +209,13 @@ export function buildEditableInvoiceLines(params: {
   const fallbackName =
     String(entry.note || '').trim() ||
     legacySummary ||
-    (entry.entrySource === 'manual_udhar' ? 'Manual Udhar Bill' : 'Ration Items (Udhar)');
+    (entry.entrySource === 'cash_sale'
+      ? 'Cash Sale'
+      : entry.entrySource === 'account_sale'
+        ? 'Account Sale'
+        : entry.entrySource === 'manual_udhar'
+          ? 'Manual Udhar Bill'
+          : 'Ration Items (Udhar)');
   return [
     {
       lineId: createInvoiceLineId(),
@@ -297,14 +304,24 @@ export function buildBillSnapshotForLedgerEntry(params: {
   });
 
   const entryTotal = Math.max(0, roundCurrency(Number(entry.amount || 0)));
-  const paidFromSameBill = (customer.ledger || [])
-    .filter((e) => e.type === 'payment' && entry.billId && e.billId === entry.billId)
-    .reduce((sum, e) => sum + Math.max(0, roundCurrency(Number(e.amount))), 0);
+  const isSettledSale = isSettledSaleLedgerEntry(entry);
+  const resolvedPaymentMode =
+    entry.paymentMode ||
+    (entry.entrySource === 'cash_sale'
+      ? 'Cash'
+      : entry.entrySource === 'account_sale'
+        ? 'Online'
+        : 'Udhar');
+  const paidFromSameBill = isSettledSale
+    ? entryTotal
+    : (customer.ledger || [])
+        .filter((e) => e.type === 'payment' && entry.billId && e.billId === entry.billId)
+        .reduce((sum, e) => sum + Math.max(0, roundCurrency(Number(e.amount))), 0);
 
   return {
     id: entry.billId || entry.id,
     date: entry.date,
-    paymentMode: 'Udhar',
+    paymentMode: resolvedPaymentMode,
     customerName: customer.name,
     customerId: customer.id,
     total: entryTotal,
@@ -613,6 +630,15 @@ export function applyEditedInvoiceUpdate(
     c.id === customerId ? updatedCustomer : c
   );
 
+  const isSettledSale = isSettledSaleLedgerEntry(targetEntry);
+  const resolvedSettledMode =
+    targetEntry.paymentMode ||
+    (targetEntry.entrySource === 'cash_sale'
+      ? 'Cash'
+      : targetEntry.entrySource === 'account_sale'
+        ? 'Online'
+        : 'Udhar');
+
   let updatedBillRecord: Bill | null = null;
   const nextBills = matchedExistingBill
     ? bills.map((b) => {
@@ -621,6 +647,7 @@ export function applyEditedInvoiceUpdate(
           ...b,
           date: resolvedDate,
           total: newTotal,
+          ...(isSettledSale ? { paidAmount: newTotal } : {}),
           totalProfit: billItems.reduce((sum, it) => sum + (it.profit || 0), 0),
           items: billItems,
           editHistory: nextEditHistory,
@@ -634,11 +661,11 @@ export function applyEditedInvoiceUpdate(
     ({
       id: targetEntry.billId || targetEntry.id,
       date: resolvedDate,
-      paymentMode: 'Udhar',
+      paymentMode: resolvedSettledMode,
       customerName: updatedCustomer.name,
       customerId: updatedCustomer.id,
       total: newTotal,
-      paidAmount: 0,
+      paidAmount: isSettledSale ? newTotal : 0,
       totalProfit: billItems.reduce((sum, it) => sum + (it.profit || 0), 0),
       status: 'completed',
       ...(targetEntry.themeAccentColor ? { themeAccentColor: targetEntry.themeAccentColor } : {}),
@@ -655,6 +682,6 @@ export function applyEditedInvoiceUpdate(
     updatedEntry,
     previousTotal,
     newTotal,
-    difference,
+    difference: isSettledSale ? 0 : difference,
   };
 }

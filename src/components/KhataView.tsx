@@ -40,8 +40,10 @@ import {
   buildCustomerShareMessage,
   computeCustomerAccounting,
   formatPlainRupees,
+  getLedgerEntryDisplayTitle,
   getTotalCustomerAdvanceCredit,
   getTotalMarketUdhar,
+  isSettledSaleLedgerEntry,
   type ComputedLedgerEntry,
   type LedgerEntryUpdateInput,
 } from '../utils/ledgerAccounting';
@@ -637,12 +639,8 @@ export const KhataView: React.FC<KhataViewProps> = ({
                         ? attachmentMap[entry.attachmentId]
                         : undefined;
                       const isManualUdhar = entry.entrySource === 'manual_udhar';
-                      const entryTitle =
-                        entry.type === 'payment'
-                          ? 'Payment Received'
-                          : isManualUdhar
-                            ? 'Ration Taken (Manual Udhar)'
-                            : 'Ration Taken (Udhar)';
+                      const isSettledSale = isSettledSaleLedgerEntry(entry);
+                      const entryTitle = getLedgerEntryDisplayTitle(entry);
 
                       return (
                         <div
@@ -656,10 +654,19 @@ export const KhataView: React.FC<KhataViewProps> = ({
                               <div className="flex items-center justify-between gap-2">
                                 <span
                                   className={`text-xs font-bold inline-flex items-center gap-1.5 ${
-                                    entry.type === 'bill' ? 'text-rose-700 dark:text-rose-300' : 'text-emerald-700 dark:text-emerald-400'
+                                    isSettledSale
+                                      ? 'text-sky-700 dark:text-sky-300'
+                                      : entry.type === 'bill'
+                                        ? 'text-rose-700 dark:text-rose-300'
+                                        : 'text-emerald-700 dark:text-emerald-400'
                                   }`}
                                 >
                                   <span>{entryTitle}</span>
+                                  {isSettledSale && (
+                                    <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-sky-50 dark:bg-sky-500/15 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-500/35">
+                                      Paid
+                                    </span>
+                                  )}
                                   {entry.editHistory && entry.editHistory.length > 0 && (
                                     <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-amber-50 dark:bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-500/35">
                                       Edited
@@ -668,10 +675,14 @@ export const KhataView: React.FC<KhataViewProps> = ({
                                 </span>
                                 <span
                                   className={`text-sm font-extrabold tabular-nums ${
-                                    entry.type === 'bill' ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-700 dark:text-emerald-400'
+                                    isSettledSale
+                                      ? 'text-slate-800 dark:text-slate-100'
+                                      : entry.type === 'bill'
+                                        ? 'text-rose-600 dark:text-rose-400'
+                                        : 'text-emerald-700 dark:text-emerald-400'
                                   }`}
                                 >
-                                  {entry.type === 'bill' ? '+' : '-'} Rs.{' '}
+                                  {isSettledSale ? '' : entry.type === 'bill' ? '+ ' : '- '}Rs.{' '}
                                   {entry.amount.toLocaleString()}
                                 </span>
                               </div>
@@ -952,18 +963,25 @@ export const KhataView: React.FC<KhataViewProps> = ({
                   {activeAccounting.computedLedger.length === 0 ? (
                     <p className="text-sm text-slate-500 dark:text-slate-400 text-center py-4">No entries recorded.</p>
                   ) : (
-                    activeAccounting.computedLedger.map((entry, idx) => (
+                    activeAccounting.computedLedger.map((entry, idx) => {
+                      const isSettledSale = isSettledSaleLedgerEntry(entry);
+                      const entryTitle = getLedgerEntryDisplayTitle(entry);
+                      return (
                       <div key={`${entry.id}-${idx}`} className={`khata-surface-muted border border-slate-200 dark:border-[#273545] bg-white dark:bg-[#192330] rounded-xl ${compact ? 'p-2.5' : 'p-3.5'}`}>
                         <div className="flex items-center justify-between">
                           <span className="text-sm font-bold text-slate-900 dark:text-slate-100">
-                            {entry.type === 'bill' ? 'Ration Taken (Udhar)' : 'Payment Received'}
+                            {entryTitle}
                           </span>
                           <span
                             className={`text-sm font-extrabold tabular-nums ${
-                              entry.type === 'bill' ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-700 dark:text-emerald-400'
+                              isSettledSale
+                                ? 'text-slate-800 dark:text-slate-100'
+                                : entry.type === 'bill'
+                                  ? 'text-rose-600 dark:text-rose-400'
+                                  : 'text-emerald-700 dark:text-emerald-400'
                             }`}
                           >
-                            {entry.type === 'bill' ? '+' : '-'} Rs. {entry.amount.toLocaleString()}
+                            {isSettledSale ? '' : entry.type === 'bill' ? '+ ' : '- '}Rs. {entry.amount.toLocaleString()}
                           </span>
                         </div>
                         <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400 tabular-nums mt-0.5">
@@ -984,7 +1002,8 @@ export const KhataView: React.FC<KhataViewProps> = ({
                           entry.note && <p className="text-xs text-slate-600 dark:text-slate-400 mt-1">{entry.note}</p>
                         )}
                       </div>
-                    ))
+                      );
+                    })
                   )}
                 </div>
 
@@ -1269,9 +1288,13 @@ export const KhataView: React.FC<KhataViewProps> = ({
               </div>
             ) : (
               <div className="p-2.5 khata-surface-muted bg-slate-50 dark:bg-[#192330] border border-slate-200 dark:border-[#273545] rounded-xl text-xs font-semibold text-slate-700 dark:text-slate-200">
-                {editingEntry.type === 'bill'
-                  ? `POS Udhar Bill (#${editingEntry.billId})`
-                  : `POS Payment Entry (#${editingEntry.billId})`}
+                {editingEntry.entrySource === 'cash_sale'
+                  ? `POS Cash Sale (#${editingEntry.billId})`
+                  : editingEntry.entrySource === 'account_sale'
+                    ? `POS Account Sale (#${editingEntry.billId})`
+                    : editingEntry.type === 'bill'
+                      ? `POS Udhar Bill (#${editingEntry.billId})`
+                      : `POS Payment Entry (#${editingEntry.billId})`}
               </div>
             )}
 
@@ -1357,15 +1380,31 @@ export const KhataView: React.FC<KhataViewProps> = ({
       {pendingWarning?.type === 'delete-tx' && (
         <DeleteWarningModal
           title={`Delete ${
-            pendingWarning.entry.type === 'bill' ? 'Udhar Bill' : 'Payment'
+            pendingWarning.entry.entrySource === 'cash_sale'
+              ? 'Cash Sale'
+              : pendingWarning.entry.entrySource === 'account_sale'
+                ? 'Account Sale'
+                : pendingWarning.entry.type === 'bill'
+                  ? 'Udhar Bill'
+                  : 'Payment'
           } (Rs. ${pendingWarning.entry.amount.toLocaleString()})?`}
-          warningMessage={`This will permanently remove the ${
-            pendingWarning.entry.type === 'bill' ? 'Udhar debit' : 'payment credit'
-          } entry from ${pendingWarning.customer.name}'s Khata (${formatDate(
-            pendingWarning.entry.date
-          )}${
-            pendingWarning.entry.note ? ` · "${pendingWarning.entry.note}"` : ''
-          }) and automatically recalculate their balance.`}
+          warningMessage={
+            isSettledSaleLedgerEntry(pendingWarning.entry)
+              ? `This will permanently remove the settled ${
+                  pendingWarning.entry.entrySource === 'cash_sale' ? 'Cash Sale' : 'Account Sale'
+                } record from ${pendingWarning.customer.name}'s Khata (${formatDate(
+                  pendingWarning.entry.date
+                )}${
+                  pendingWarning.entry.note ? ` · "${pendingWarning.entry.note}"` : ''
+                }). Their outstanding balance will remain unchanged.`
+              : `This will permanently remove the ${
+                  pendingWarning.entry.type === 'bill' ? 'Udhar debit' : 'payment credit'
+                } entry from ${pendingWarning.customer.name}'s Khata (${formatDate(
+                  pendingWarning.entry.date
+                )}${
+                  pendingWarning.entry.note ? ` · "${pendingWarning.entry.note}"` : ''
+                }) and automatically recalculate their balance.`
+          }
           confirmLabel="Delete Transaction"
           requireAck={false}
           onCancel={() => {

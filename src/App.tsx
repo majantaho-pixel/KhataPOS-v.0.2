@@ -63,8 +63,10 @@ import {
   formatWeight,
 } from './data/defaultData';
 import {
+  buildCheckoutLedgerEntries,
   computeCustomerAccounting,
   deleteCustomerLedgerEntry,
+  isSettledSaleLedgerEntry,
   roundCurrency,
   roundWeightKg,
   updateCustomerLedgerEntry,
@@ -953,40 +955,28 @@ export default function App() {
         const billEntryId = `l_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
         const attachmentId = `att_${billEntryId}`;
 
-        const billLedgerEntry: LedgerEntry = {
-          id: billEntryId,
-          type: 'bill',
-          date: nowIso,
-          amount: total,
-          billId,
-          entrySource: 'pos_bill',
-          attachmentId,
-          attachmentType: 'AUTO_RECEIPT',
-          themeAccentColor,
-          items: cart.map((ci) => ({
-            name: ci.name,
-            qtyLabel: ci.qtyLabel,
-            total: roundCurrency(ci.total),
-          })),
-        };
-
-        const addedEntries: LedgerEntry[] = [];
-        if (paidAmount > 0) {
-          addedEntries.push({
-            id: `p_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-            type: 'payment',
-            date: nowIso,
-            amount: paidAmount,
-            billId,
-            entrySource: 'payment',
-            themeAccentColor,
-            note:
-              paymentMode === 'Udhar'
-                ? `Cash paid with Bill #${billId}`
-                : `${paymentMode} paid · Bill #${billId}`,
-          });
-        }
-        addedEntries.push(billLedgerEntry);
+        // Avoid creating duplicate entries if the same billId already exists in ledger
+        const alreadyRecordedForBill = (targetCustomer.ledger || []).some(
+          (entry) => entry.billId === billId
+        );
+        const addedEntries = alreadyRecordedForBill
+          ? []
+          : buildCheckoutLedgerEntries({
+              billId,
+              dateIso: nowIso,
+              paymentMode,
+              total,
+              paidAmount,
+              items: cart.map((ci) => ({
+                name: ci.name,
+                qtyLabel: ci.qtyLabel,
+                total: roundCurrency(ci.total),
+              })),
+              billEntryId,
+              attachmentId,
+              paymentEntryId: `p_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+              themeAccentColor,
+            });
 
         const nextLedger = [...addedEntries, ...targetCustomer.ledger];
         const acc = computeCustomerAccounting({ ledger: nextLedger });
@@ -1388,8 +1378,9 @@ export default function App() {
     );
 
     txAuthProofRef.current = null;
-    const diffLabel =
-      result.difference === 0
+    const diffLabel = isSettledSaleLedgerEntry(updatedEntry)
+      ? 'Balance unchanged'
+      : result.difference === 0
         ? 'No balance change'
         : `${result.difference > 0 ? '+' : '-'}Rs. ${Math.abs(result.difference).toLocaleString()}`;
     showToast(`Invoice updated (Rs. ${result.newTotal.toLocaleString()} · ${diffLabel})`);

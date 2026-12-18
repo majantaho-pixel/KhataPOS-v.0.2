@@ -1,7 +1,11 @@
 import React, { useState } from 'react';
 import { Trash2, Plus, Minus, UserPlus, ReceiptText, ShoppingBag, ChevronDown, X } from 'lucide-react';
 import { CartItem, Customer, PaymentMode } from '../types';
-import { computeCustomerAccounting, formatShareBalanceText } from '../utils/ledgerAccounting';
+import {
+  computeCustomerAccounting,
+  formatPaymentModeLabel,
+  formatShareBalanceText,
+} from '../utils/ledgerAccounting';
 import { KhataCustomerList } from './KhataCustomerList';
 
 interface CartPanelProps {
@@ -153,13 +157,13 @@ export const CartPanel: React.FC<CartPanelProps> = ({
         <div className="grid grid-cols-3 gap-1.5">
           {(['Cash', 'Online', 'Udhar'] as PaymentMode[]).map((mode) => {
             const active = paymentMode === mode;
-            const label = mode === 'Online' ? 'JazzCash / Bank' : mode === 'Udhar' ? 'Udhar (Khata)' : 'Cash';
+            const label = formatPaymentModeLabel(mode);
             return (
               <button
                 key={mode}
                 type="button"
                 onClick={() => onPaymentModeChange(mode)}
-                className={`${compact ? 'min-h-[38px] py-1.5' : 'min-h-[44px] py-2'} px-2 rounded-xl text-xs font-semibold border transition-all whitespace-nowrap truncate ${
+                className={`${compact ? 'min-h-[38px] py-1.5' : 'min-h-[44px] py-2'} px-1.5 sm:px-2 rounded-xl text-[11px] sm:text-xs font-semibold border transition-all whitespace-nowrap truncate ${
                   active
                     ? mode === 'Udhar'
                       ? 'bg-rose-600 text-white border-rose-600 shadow-xs'
@@ -227,7 +231,7 @@ export const CartPanel: React.FC<CartPanelProps> = ({
             onChange={(e) => onCustomerChange(e.target.value)}
             className="w-full min-h-[42px] px-3 py-2 text-sm font-medium bg-white dark:bg-[#131b24] text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-[#273545] rounded-xl focus:outline-none khata-focus"
           >
-            <option value="">Walk-in Customer (Cash Sale)</option>
+            <option value="">Walk-in Customer ({formatPaymentModeLabel(paymentMode)})</option>
             {customers.map((c) => {
               const acc = computeCustomerAccounting(c);
               return (

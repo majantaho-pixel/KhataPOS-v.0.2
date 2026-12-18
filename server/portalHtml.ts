@@ -82,15 +82,23 @@ export function renderSharedLedgerHtml(params: {
       ? `<div class="empty-box">No transactions have been recorded in this ledger yet.</div>`
       : acc.computedLedger
           .map((entry) => {
-            const isBill = entry.type === 'bill';
             const isManualUdhar = entry.entrySource === 'manual_udhar';
-            const typeTitle = isManualUdhar
-              ? 'Ration Taken (Manual Udhar)'
-              : isBill
-                ? 'Ration Taken (Udhar)'
-                : 'Payment Received';
-            const signPrefix = isBill ? '+' : '-';
-            const amtClass = isBill ? 'amt-debit' : 'amt-credit';
+            const isCashSale = entry.entrySource === 'cash_sale';
+            const isAccountSale = entry.entrySource === 'account_sale';
+            const isSettledSale = isCashSale || isAccountSale;
+            const isBill = entry.type === 'bill' && !isSettledSale;
+            const typeTitle = isCashSale
+              ? 'Cash Sale'
+              : isAccountSale
+                ? 'Account Sale'
+                : isManualUdhar
+                  ? 'Ration Taken (Manual Udhar)'
+                  : isBill
+                    ? 'Ration Taken (Udhar)'
+                    : 'Payment Received';
+            const signPrefix = isSettledSale ? '' : isBill ? '+ ' : '- ';
+            const typeClass = isSettledSale ? 'type-settled' : isBill ? 'type-bill' : 'type-pay';
+            const amtClass = isSettledSale ? 'amt-settled' : isBill ? 'amt-debit' : 'amt-credit';
             const runClass =
               entry.runningStatus === 'CREDIT'
                 ? 'run-credit'
@@ -128,8 +136,8 @@ export function renderSharedLedgerHtml(params: {
 
             return `<article class="entry-card">
               <div class="entry-top">
-                <span class="entry-type ${isBill ? 'type-bill' : 'type-pay'}">${typeTitle}</span>
-                <span class="entry-amt ${amtClass}">${signPrefix} Rs. ${entry.amount.toLocaleString('en-US')}</span>
+                <span class="entry-type ${typeClass}">${typeTitle}</span>
+                <span class="entry-amt ${amtClass}">${signPrefix}Rs. ${entry.amount.toLocaleString('en-US')}</span>
               </div>
               <div class="entry-meta">
                 <span>${escapeHtml(formatPortalDate(entry.date))}</span>
@@ -196,9 +204,11 @@ export function renderSharedLedgerHtml(params: {
     .entry-type { font-size: 12px; font-weight: 800; }
     .type-bill { color: #b91c1c; }
     .type-pay { color: #047857; }
+    .type-settled { color: #0369a1; }
     .entry-amt { font-size: 15px; font-weight: 800; font-variant-numeric: tabular-nums; }
     .amt-debit { color: #dc2626; }
     .amt-credit { color: #047857; }
+    .amt-settled { color: #334155; }
     .entry-meta { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-top: 5px; font-size: 11px; color: #64748b; font-variant-numeric: tabular-nums; }
     .run-badge { font-weight: 700; padding: 2px 8px; border-radius: 999px; font-size: 11px; }
     .run-credit { background: #ecfdf5; color: #047857; }
@@ -419,24 +429,31 @@ export function renderSharedLedgerHtml(params: {
         }
 
         acc.computedLedger.forEach(function (entry) {
-          var isBill = entry.type === 'bill';
           var isManualUdhar = entry.entrySource === 'manual_udhar';
+          var isCashSale = entry.entrySource === 'cash_sale';
+          var isAccountSale = entry.entrySource === 'account_sale';
+          var isSettledSale = isCashSale || isAccountSale;
+          var isBill = entry.type === 'bill' && !isSettledSale;
           var card = document.createElement('article');
           card.className = 'entry-card';
 
           var top = document.createElement('div');
           top.className = 'entry-top';
           var typeSpan = document.createElement('span');
-          typeSpan.className = 'entry-type ' + (isBill ? 'type-bill' : 'type-pay');
-          typeSpan.textContent = isManualUdhar
-            ? 'Ration Taken (Manual Udhar)'
-            : isBill
-              ? 'Ration Taken (Udhar)'
-              : 'Payment Received';
+          typeSpan.className = 'entry-type ' + (isSettledSale ? 'type-settled' : isBill ? 'type-bill' : 'type-pay');
+          typeSpan.textContent = isCashSale
+            ? 'Cash Sale'
+            : isAccountSale
+              ? 'Account Sale'
+              : isManualUdhar
+                ? 'Ration Taken (Manual Udhar)'
+                : isBill
+                  ? 'Ration Taken (Udhar)'
+                  : 'Payment Received';
 
           var amtSpan = document.createElement('span');
-          amtSpan.className = 'entry-amt ' + (isBill ? 'amt-debit' : 'amt-credit');
-          amtSpan.textContent = (isBill ? '+ ' : '- ') + 'Rs. ' + Number(entry.amount || 0).toLocaleString('en-US');
+          amtSpan.className = 'entry-amt ' + (isSettledSale ? 'amt-settled' : isBill ? 'amt-debit' : 'amt-credit');
+          amtSpan.textContent = (isSettledSale ? '' : isBill ? '+ ' : '- ') + 'Rs. ' + Number(entry.amount || 0).toLocaleString('en-US');
 
           top.appendChild(typeSpan);
           top.appendChild(amtSpan);

@@ -1,4 +1,4 @@
-import type { BalanceStatus, Customer, LedgerEntry } from '../types.ts';
+import type { BalanceStatus, Customer, LedgerEntry, LedgerItem, PaymentMode } from '../types.ts';
 
 export interface ComputedLedgerEntry extends LedgerEntry {
   runningNetBalance: number;
@@ -47,6 +47,106 @@ export function formatPlainRupees(netBalance: number): string {
   return `Rs. ${abs.toLocaleString('en-US')}`;
 }
 
+export function formatPaymentModeLabel(mode: PaymentMode): string {
+  if (mode === 'Online') return 'In Account';
+  if (mode === 'Udhar') return 'Udhar (Khata)';
+  return 'Cash by Hand';
+}
+
+export function isSettledSaleLedgerEntry(
+  entry: Pick<LedgerEntry, 'entrySource'> | null | undefined
+): boolean {
+  return entry?.entrySource === 'cash_sale' || entry?.entrySource === 'account_sale';
+}
+
+export function getLedgerEntryDisplayTitle(
+  entry: Pick<LedgerEntry, 'type' | 'entrySource'>
+): string {
+  if (entry.entrySource === 'cash_sale') return 'Cash Sale';
+  if (entry.entrySource === 'account_sale') return 'Account Sale';
+  if (entry.entrySource === 'manual_udhar') return 'Ration Taken (Manual Udhar)';
+  if (entry.type === 'bill') return 'Ration Taken (Udhar)';
+  return 'Payment Received';
+}
+
+export function buildCheckoutLedgerEntries(params: {
+  billId: string;
+  dateIso: string;
+  paymentMode: PaymentMode;
+  total: number;
+  paidAmount: number;
+  items: LedgerItem[];
+  billEntryId: string;
+  attachmentId: string;
+  paymentEntryId?: string;
+  themeAccentColor?: string;
+}): LedgerEntry[] {
+  const {
+    billId,
+    dateIso,
+    paymentMode,
+    total,
+    paidAmount,
+    items,
+    billEntryId,
+    attachmentId,
+    paymentEntryId,
+    themeAccentColor,
+  } = params;
+  const cleanTotal = Math.max(0, roundCurrency(total));
+  const cleanPaid = Math.min(cleanTotal, Math.max(0, roundCurrency(paidAmount)));
+
+  if (paymentMode === 'Cash' || paymentMode === 'Online') {
+    const isCash = paymentMode === 'Cash';
+    return [
+      {
+        id: billEntryId,
+        type: 'bill',
+        date: dateIso,
+        amount: cleanTotal,
+        billId,
+        paymentMode,
+        entrySource: isCash ? 'cash_sale' : 'account_sale',
+        attachmentId,
+        attachmentType: 'AUTO_RECEIPT',
+        ...(themeAccentColor ? { themeAccentColor } : {}),
+        note: `${formatPaymentModeLabel(paymentMode)} · Bill #${billId}`,
+        items,
+      },
+    ];
+  }
+
+  const billEntry: LedgerEntry = {
+    id: billEntryId,
+    type: 'bill',
+    date: dateIso,
+    amount: cleanTotal,
+    billId,
+    paymentMode: 'Udhar',
+    entrySource: 'pos_bill',
+    attachmentId,
+    attachmentType: 'AUTO_RECEIPT',
+    ...(themeAccentColor ? { themeAccentColor } : {}),
+    items,
+  };
+
+  const added: LedgerEntry[] = [];
+  if (cleanPaid > 0 && paymentEntryId) {
+    added.push({
+      id: paymentEntryId,
+      type: 'payment',
+      date: dateIso,
+      amount: cleanPaid,
+      billId,
+      entrySource: 'payment',
+      ...(themeAccentColor ? { themeAccentColor } : {}),
+      note: `Cash paid with Bill #${billId}`,
+    });
+  }
+  added.push(billEntry);
+  return added;
+}
+
 export function computeLedgerAccounting(ledger: LedgerEntry[]): CustomerAccounting {
   const rawLedger = Array.isArray(ledger) ? ledger : [];
 
@@ -67,6 +167,11 @@ export function computeLedgerAccounting(ledger: LedgerEntry[]): CustomerAccounti
   let totalSupplied = 0;
 
   for (const entry of safeLedger) {
+    if (isSettledSaleLedgerEntry(entry)) {
+      // Settled Cash by Hand / In Account sales preserve history & receipt access
+      // without altering customer outstanding Udhar or repayment totals.
+      continue;
+    }
     const rawAmt = Number(entry.amount);
     const amt = Number.isFinite(rawAmt) ? Math.max(0, Math.round(rawAmt)) : 0;
     if (entry.type === 'payment') {
@@ -99,7 +204,9 @@ export function computeLedgerAccounting(ledger: LedgerEntry[]): CustomerAccounti
   for (const item of indexed) {
     const rawAmt = Number(item.entry.amount);
     const amt = Number.isFinite(rawAmt) ? Math.max(0, Math.round(rawAmt)) : 0;
-    runningNet += item.entry.type === 'bill' ? amt : -amt;
+    if (!isSettledSaleLedgerEntry(item.entry)) {
+      runningNet += item.entry.type === 'bill' ? amt : -amt;
+    }
     const runningStatus = getBalanceStatus(runningNet);
     computedByIndex.set(item.index, {
       ...item.entry,
@@ -188,7 +295,7 @@ export function updateCustomerLedgerEntry(
   }
 
   let nextEntrySource = current.entrySource;
-  if (nextType !== current.type) {
+  if (nextType !== current.type && !isSettledSaleLedgerEntry(current)) {
     if (nextType === 'payment') {
       nextEntrySource = current.billId ? 'payment' : undefined;
     } else if (current.entrySource === 'payment') {

@@ -222,11 +222,11 @@ function resolvePaymentSummary(bill: Bill): {
   }
   if (bill.paymentMode === 'Cash') {
     const paid = typeof bill.paidAmount === 'number' ? Math.min(total, Math.max(0, Math.round(bill.paidAmount))) : total;
-    return { modeBadge: 'CASH · PAID', paidAmount: paid, remainingUdhar: Math.max(0, total - paid) };
+    return { modeBadge: 'CASH BY HAND · PAID', paidAmount: paid, remainingUdhar: Math.max(0, total - paid) };
   }
   if (bill.paymentMode === 'Online') {
     const paid = typeof bill.paidAmount === 'number' ? Math.min(total, Math.max(0, Math.round(bill.paidAmount))) : total;
-    return { modeBadge: 'ONLINE · PAID', paidAmount: paid, remainingUdhar: Math.max(0, total - paid) };
+    return { modeBadge: 'IN ACCOUNT · PAID', paidAmount: paid, remainingUdhar: Math.max(0, total - paid) };
   }
   const paid = typeof bill.paidAmount === 'number' ? Math.min(total, Math.max(0, Math.round(bill.paidAmount))) : 0;
   const remaining = Math.max(0, total - paid);
@@ -333,7 +333,15 @@ export function generateReceiptCanvasData(params: {
       ? bill.items
       : [
           {
-            name: String(bill.note || '').trim() || (isPaymentReceipt ? 'Khata Payment Received' : 'Ration Items (Udhar)'),
+            name:
+              String(bill.note || '').trim() ||
+              (isPaymentReceipt
+                ? 'Khata Payment Received'
+                : bill.paymentMode === 'Cash'
+                  ? 'Cash Sale'
+                  : bill.paymentMode === 'Online'
+                    ? 'Account Sale'
+                    : 'Ration Items (Udhar)'),
             qtyLabel: '-',
             rate: Math.max(0, Math.round(bill.total || 0)),
             total: Math.max(0, Math.round(bill.total || 0)),
@@ -459,7 +467,10 @@ export function generateReceiptCanvasData(params: {
     });
   }
   if (acc) {
-    const prefix = balanceCtx.isLatestEntry ? 'Updated Khata Balance' : 'Current Khata Balance';
+    const prefix =
+      (isUdharReceipt || isPaymentReceipt) && balanceCtx.isLatestEntry
+        ? 'Updated Khata Balance'
+        : 'Current Khata Balance';
     const statusLabel =
       acc.status === 'DEBIT'
         ? `${prefix} (Udhar)`

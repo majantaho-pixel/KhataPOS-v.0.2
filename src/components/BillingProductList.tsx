@@ -662,61 +662,38 @@ export const BillingProductList: React.FC<BillingProductListProps> = ({
 
   return (
     <div className={compact ? 'space-y-2.5' : 'space-y-4'}>
-      <div className={`flex flex-col sm:flex-row sm:items-center ${compact ? 'gap-2' : 'gap-3'}`}>
-        <div className="relative flex-1">
-          <Search className="w-4 h-4 text-slate-400 dark:text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-          <input
-            ref={resolvedSearchRef}
-            type="text"
-            value={search}
-            onChange={(e) => onSearchChange(e.target.value)}
-            placeholder="Search items (Chini, Atta, Oil...)"
-            className={`w-full pl-10 pr-10 bg-white dark:bg-[#192330] border border-slate-200 dark:border-[#273545] rounded-xl text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 khata-focus shadow-2xs ${
-              compact ? 'min-h-[40px] py-2' : 'min-h-[44px] py-2.5'
-            }`}
-          />
-          {search.length > 0 && (
-            <button
-              type="button"
-              aria-label="Clear search"
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => {
-                onSearchChange('');
-                resolvedSearchRef.current?.focus();
-              }}
-              className="absolute right-2 top-1/2 -translate-y-1/2 w-8 h-8 flex items-center justify-center rounded-lg text-slate-400 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-[#243242] transition-colors"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          )}
-        </div>
-
-        <div className="flex items-center gap-1 p-1 khata-surface-muted border rounded-xl shrink-0">
-          {(
-            [
-              { id: 'all', label: `All (${products.length})` },
-              { id: 'loose', label: 'Loose / Khula' },
-              { id: 'packed', label: 'Packed' },
-            ] as { id: 'all' | 'loose' | 'packed'; label: string }[]
-          ).map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => onFilterChange(tab.id)}
-              className={`min-h-[36px] px-3 py-1.5 text-xs font-semibold rounded-lg transition-all whitespace-nowrap ${
-                filter === tab.id
-                  ? 'khata-tab-active'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </div>
+      {/* 1. Search bar */}
+      <div className="relative w-full">
+        <Search className="w-4 h-4 text-slate-400 dark:text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+        <input
+          ref={resolvedSearchRef}
+          type="text"
+          value={search}
+          onChange={(e) => onSearchChange(e.target.value)}
+          placeholder="Search items (Chini, Atta, Oil...)"
+          className={`w-full pl-10 pr-10 bg-white dark:bg-[#192330] border border-slate-200 dark:border-[#273545] rounded-xl text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 khata-focus shadow-2xs ${
+            compact ? 'min-h-[40px] py-2' : 'min-h-[44px] py-2.5'
+          }`}
+        />
+        {search.length > 0 && (
+          <button
+            type="button"
+            aria-label="Clear search"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => {
+              onSearchChange('');
+              resolvedSearchRef.current?.focus();
+            }}
+            className="absolute right-2 top-1/2 -translate-y-1/2 w-8 h-8 flex items-center justify-center rounded-lg text-slate-400 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-[#243242] transition-colors"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        )}
       </div>
 
+      {/* 2. Sorting bar */}
       {products.length > 0 && (
-        <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <div className="inline-flex flex-wrap items-center gap-1 p-1 khata-card dark:bg-[#131b24] border border-slate-200 dark:border-[#273545] rounded-xl">
             <span className="px-2 text-[11px] font-semibold text-slate-500 dark:text-slate-400 flex items-center gap-1">
               <ArrowUpDown className="w-3 h-3" />
@@ -759,7 +736,36 @@ export const BillingProductList: React.FC<BillingProductListProps> = ({
               Custom
             </button>
           </div>
+        </div>
+      )}
 
+      {/* 3. Product category bar */}
+      <div className="flex flex-wrap items-center gap-1 p-1 khata-surface-muted border rounded-xl w-fit max-w-full">
+        {(
+          [
+            { id: 'all', label: `All (${products.length})` },
+            { id: 'loose', label: 'Loose / Khula' },
+            { id: 'packed', label: 'Packed' },
+          ] as { id: 'all' | 'loose' | 'packed'; label: string }[]
+        ).map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            onClick={() => onFilterChange(tab.id)}
+            className={`min-h-[36px] px-3 py-1.5 text-xs font-semibold rounded-lg transition-all whitespace-nowrap ${
+              filter === tab.id
+                ? 'khata-tab-active'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+            }`}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
+
+      {/* 4. Existing Rate List PDF button */}
+      {products.length > 0 && headerExtraAction && (
+        <div className="flex items-center justify-start">
           {headerExtraAction}
         </div>
       )}

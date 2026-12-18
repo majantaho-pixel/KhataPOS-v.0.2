@@ -16,7 +16,12 @@ import type {
   PosSortMode,
   Product,
 } from '../types';
-import { computeCustomerAccounting, formatBalanceSummary, roundCurrency } from '../utils/ledgerAccounting';
+import {
+  computeCustomerAccounting,
+  formatBalanceSummary,
+  isSettledSaleLedgerEntry,
+  roundCurrency,
+} from '../utils/ledgerAccounting';
 import { BillingProductList } from './BillingProductList';
 import {
   INVOICE_UNIT_OPTIONS,
@@ -97,13 +102,15 @@ export const EditInvoiceModal: React.FC<EditInvoiceModalProps> = ({
     [lines]
   );
 
+  const isSettledSale = isSettledSaleLedgerEntry(entry);
   const difference = updatedTotal - previousTotal;
+  const khataAdjustment = isSettledSale ? 0 : difference;
 
   const currentAccounting = useMemo(
     () => computeCustomerAccounting(customer),
     [customer]
   );
-  const projectedBalance = currentAccounting.netBalance + difference;
+  const projectedBalance = currentAccounting.netBalance + khataAdjustment;
 
   const linkedPaidForBill = useMemo(() => {
     if (!entry.billId) return 0;
@@ -264,7 +271,13 @@ export const EditInvoiceModal: React.FC<EditInvoiceModalProps> = ({
             <div className="flex flex-wrap items-center gap-2">
               <h3 id="edit-invoice-modal-title" className="text-base sm:text-lg font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
                 <FileText className="w-4 h-4 khata-text-accent" />
-                <span>Edit Udhar Invoice</span>
+                <span>
+                  {entry.entrySource === 'cash_sale'
+                    ? 'Edit Cash Sale Invoice'
+                    : entry.entrySource === 'account_sale'
+                      ? 'Edit Account Sale Invoice'
+                      : 'Edit Udhar Invoice'}
+                </span>
               </h3>
               {(entry.billId || bill?.id) && (
                 <span className="text-[11px] font-mono font-bold px-2 py-0.5 khata-surface-muted text-slate-700 dark:text-slate-200 rounded-md">
@@ -498,16 +511,16 @@ export const EditInvoiceModal: React.FC<EditInvoiceModalProps> = ({
               <span>Khata Balance Adjustment</span>
               <span
                 className={`font-bold tabular-nums ${
-                  difference > 0
+                  khataAdjustment > 0
                     ? 'text-rose-700 dark:text-rose-400'
-                    : difference < 0
+                    : khataAdjustment < 0
                       ? 'text-emerald-700 dark:text-emerald-400'
                       : 'text-slate-600 dark:text-slate-400'
                 }`}
               >
-                {difference === 0
+                {khataAdjustment === 0
                   ? 'No change'
-                  : `${difference > 0 ? '+' : '-'} Rs. ${Math.abs(difference).toLocaleString()}`}
+                  : `${khataAdjustment > 0 ? '+' : '-'} Rs. ${Math.abs(khataAdjustment).toLocaleString()}`}
               </span>
             </div>
             {linkedPaidForBill > 0 && (

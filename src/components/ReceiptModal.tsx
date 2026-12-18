@@ -4,6 +4,7 @@ import { Bill, Customer } from '../types';
 import { formatDate, formatWaPhone } from '../data/defaultData';
 import {
   computeCustomerAccounting,
+  formatPaymentModeLabel,
   formatShareBalanceText,
 } from '../utils/ledgerAccounting';
 import {
@@ -55,7 +56,7 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
     `*${displayShop}*`,
     isPaymentReceipt
       ? `Payment Receipt #${bill.id}`
-      : `Bill #${bill.id} (${bill.paymentMode})`,
+      : `Bill #${bill.id} (${formatPaymentModeLabel(bill.paymentMode)})`,
     `Date: ${formatDate(bill.date) || bill.date.slice(0, 16)}`,
     `Customer: ${bill.customerName}`,
     `----------------`,
@@ -175,7 +176,7 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
             <p className="text-xs text-slate-500 dark:text-slate-400">
               {isPaymentReceipt
                 ? `Receipt #${bill.id} · ${formatDate(bill.date) || bill.date.slice(0, 16)}`
-                : `Bill #${bill.id} · ${bill.paymentMode}`}
+                : `Bill #${bill.id} · ${formatPaymentModeLabel(bill.paymentMode)}`}
             </p>
           </div>
           <button

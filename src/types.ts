@@ -85,7 +85,8 @@ export interface LedgerEntry {
   items?: LedgerItem[];
   note?: string;
   billId?: string;
-  entrySource?: 'pos_bill' | 'manual_udhar' | 'payment';
+  paymentMode?: PaymentMode;
+  entrySource?: 'pos_bill' | 'manual_udhar' | 'payment' | 'cash_sale' | 'account_sale';
   attachmentId?: string;
   attachmentType?: AttachmentType;
   themeAccentColor?: string;
